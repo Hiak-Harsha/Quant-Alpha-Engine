@@ -75,3 +75,7 @@ ruff check src tests app.py
 mypy src/quant_alpha
 pytest tests -v
 ```
+
+## License
+
+MIT License — see [LICENSE](LICENSE) for details.
