@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import math
+import os
+import time
+from collections import defaultdict, deque
 from dataclasses import asdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -31,8 +34,11 @@ from quant_alpha.data.market_feed import fetch_ohlcv, fetch_universe_ohlcv
 from quant_alpha.data.news_feed import fetch_all_news
 from quant_alpha.data.trending_feed import discover_trending_stocks
 from quant_alpha.data.validator import run_full_feed_audit
+from quant_alpha.features.registry import evaluate_feature_registry
 from quant_alpha.features.sentiment import score_news_dataframe
+from quant_alpha.markets import INDIA_MARKET, US_MARKET
 from quant_alpha.models.ensemble import load_ensemble_artifacts
+from quant_alpha.models.registry import ModelRegistry
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE
 from quant_alpha.paper.ledger import PaperLedger, log_paper_signals
 from quant_alpha.paper.simulator import PaperBrokerSimulator, compute_prediction_market_correlation
@@ -173,6 +179,10 @@ class OrderRequest(BaseModel):
     take_profit: float = 0.0
     signal_verdict: str = ""
     signal_ret_pct: float = 0.0
+    order_type: str = "MARKET"
+    limit_price: Optional[float] = None
+    stop_price: Optional[float] = None
+    apply_slippage: bool = False
 
 
 class AccountRequest(BaseModel):
@@ -187,13 +197,43 @@ def create_app() -> FastAPI:
     ensure_directories()
 
     api = FastAPI(title="Quant Alpha Terminal API", version="1.0.0")
+    raw_origins = os.environ.get(
+        "QUANT_ALPHA_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",
+    )
+    allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
     api.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-API-Key", "Authorization"],
     )
+
+    rate_limit_rpm = int(os.environ.get("QUANT_ALPHA_RATE_LIMIT_PER_MIN", "180"))
+    req_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+    @api.middleware("http")
+    async def security_and_rate_limit_middleware(request: Request, call_next: Any) -> Any:
+        # Optional API-key enforcement for mutating API routes when QUANT_ALPHA_API_KEY is configured
+        configured_key = os.environ.get("QUANT_ALPHA_API_KEY", "").strip()
+        if configured_key and request.method in {"POST", "PUT", "DELETE"} and request.url.path.startswith("/api/"):
+            supplied = request.headers.get("X-API-Key", "").strip()
+            if supplied != configured_key:
+                return JSONResponse(status_code=401, content={"detail": "Invalid or missing X-API-Key."})
+
+        # Sliding-window per-client rate limiter on /api/*
+        if rate_limit_rpm > 0 and request.url.path.startswith("/api/"):
+            client_ip = request.client.host if request.client else "unknown"
+            now_mono = time.monotonic()
+            q = req_buckets[client_ip]
+            while q and (now_mono - q[0]) > 60.0:
+                q.popleft()
+            if len(q) >= rate_limit_rpm:
+                return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Retry shortly."})
+            q.append(now_mono)
+
+        return await call_next(request)
     state = _RuntimeState()
 
     @api.get("/api/health")
@@ -531,7 +571,17 @@ def create_app() -> FastAPI:
     def preview_paper_order(req: OrderRequest) -> Dict[str, Any]:
         sim = PaperBrokerSimulator()
         try:
-            prev = sim.preview_order(req.account_id, req.ticker, req.side, req.qty, req.price)
+            prev = sim.preview_order(
+                req.account_id,
+                req.ticker,
+                req.side,
+                req.qty,
+                req.price,
+                order_type=req.order_type,
+                limit_price=req.limit_price,
+                stop_price=req.stop_price,
+                apply_slippage=req.apply_slippage,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return _clean_value(asdict(prev))
@@ -549,7 +599,11 @@ def create_app() -> FastAPI:
             take_profit=req.take_profit,
             signal_verdict=req.signal_verdict,
             signal_ret_pct=req.signal_ret_pct,
-            notes=f"horizon={req.horizon}",
+            notes=f"horizon={req.horizon};type={req.order_type}",
+            order_type=req.order_type,
+            limit_price=req.limit_price,
+            stop_price=req.stop_price,
+            apply_slippage=req.apply_slippage,
         )
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
@@ -613,6 +667,230 @@ def create_app() -> FastAPI:
                 "ledger_summary": summary,
             }
         )
+
+    @api.get("/api/v1/markets/status")
+    def api_v1_markets_status() -> Dict[str, Any]:
+        return _clean_value(
+            {
+                "india": INDIA_MARKET.session_status(),
+                "us": US_MARKET.session_status(),
+            }
+        )
+
+    @api.get("/api/v1/models/registry")
+    def api_v1_models_registry(horizon: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+        reg = ModelRegistry()
+        entries = reg.list_entries(horizon=horizon)
+        loaded_bundles = []
+        for h_name in HORIZON_CONFIGS:
+            if horizon and h_name != horizon:
+                continue
+            meta_path = ARTIFACTS_DIR / h_name / "metadata.json"
+            if meta_path.exists():
+                try:
+                    import json
+
+                    with open(meta_path, "r", encoding="utf-8") as f:
+                        meta = json.load(f)
+                    loaded_bundles.append({"horizon": h_name, "status": "TRAINED", **meta})
+                except Exception:
+                    pass
+        return _clean_value({"entries": entries, "active_bundles": loaded_bundles})
+
+    @api.get("/api/v1/factors/registry")
+    def api_v1_factors_registry(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
+        bundle = state.get_bundle(horizon)
+        oof_df = bundle.get("oof_predictions")
+        if oof_df is None or oof_df.empty:
+            return {"horizon": horizon, "factors": [], "note": "No OOF predictions available."}
+        candidate_cols = [
+            c
+            for c in oof_df.columns
+            if c.startswith(("sig_", "prob_regime_", "regime_")) and pd.api.types.is_numeric_dtype(oof_df[c])
+        ]
+        shap_df = bundle.get("shap_importance")
+        factors = evaluate_feature_registry(oof_df, candidate_cols, target_col="target_vol_norm_ret", min_cross_section=2)
+        return _clean_value(
+            {
+                "horizon": horizon,
+                "factors": factors,
+                "shap_top": _df_records(shap_df.head(30)) if shap_df is not None and not shap_df.empty else [],
+            }
+        )
+
+    @api.get("/api/v1/portfolio/risk")
+    def api_v1_portfolio_risk(
+        horizon: str = Query(default="next_day"),
+        universe: str = Query(default="india_market_gold_silver"),
+    ) -> Dict[str, Any]:
+        ohlcv_map, _, _, _ = state.get_market_inputs(horizon, universe, use_cache=True)
+        tickers = [t for t in UNIVERSES.get(universe, []) if t in ohlcv_map and not ohlcv_map[t].empty][:12]
+        if len(tickers) < 2:
+            return {"tickers": tickers, "correlation": [], "risk_metrics": []}
+        rets = pd.DataFrame({t: ohlcv_map[t]["Close"].pct_change().dropna() for t in tickers}).dropna(how="all").tail(126)
+        corr = rets.corr().fillna(0.0)
+        corr_rows = [
+            {"ticker": t, **{c: round(float(corr.loc[t, c]), 3) for c in corr.columns}}
+            for t in corr.index
+        ]
+        bpy = HORIZON_CONFIGS.get(horizon, HORIZON_CONFIGS["next_day"]).bars_per_year
+        risk_rows = []
+        for t in tickers:
+            s = rets[t].dropna()
+            if len(s) < 10:
+                continue
+            ann_vol = float(s.std(ddof=1) * np.sqrt(bpy) * 100.0)
+            q05 = float(s.quantile(0.05))
+            cvar_95 = float(s[s <= q05].mean() * 100.0) if (s <= q05).any() else round(q05 * 100.0, 2)
+            eq = (1.0 + s).cumprod()
+            max_dd = float(((eq / eq.cummax()) - 1.0).min() * 100.0)
+            risk_rows.append(
+                {
+                    "ticker": t,
+                    "ann_vol_pct": round(ann_vol, 2),
+                    "var_95_pct": round(q05 * 100.0, 2),
+                    "cvar_95_pct": round(cvar_95, 2),
+                    "max_dd_126d_pct": round(max_dd, 2),
+                }
+            )
+        return _clean_value({"tickers": tickers, "correlation": corr_rows, "risk_metrics": risk_rows})
+
+    @api.get("/api/v1/predictions/lab")
+    def api_v1_predictions_lab(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
+        from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+
+        from quant_alpha.backtest.metrics import compute_predictive_metrics
+
+        bundle = state.get_bundle(horizon)
+        oof_df = bundle.get("oof_predictions")
+        ho_path = ARTIFACTS_DIR / horizon / "holdout_predictions.parquet"
+        ho_df = pd.read_parquet(ho_path) if ho_path.exists() else pd.DataFrame()
+        model_names = list(bundle.get("model_names", [])) + ["ensemble"]
+
+        def _eval_split(df_split: pd.DataFrame, split_name: str) -> List[Dict[str, Any]]:
+            if df_split is None or df_split.empty:
+                return []
+            rows: List[Dict[str, Any]] = []
+            for m in model_names:
+                pcol = f"pred_vol_{m}"
+                ucol = f"prob_up_{m}"
+                rcol = f"pred_ret_{m}"
+                if pcol not in df_split.columns or ucol not in df_split.columns:
+                    continue
+                pm = compute_predictive_metrics(
+                    df_split["target_fwd_ret"].to_numpy(),
+                    df_split["target_up"].to_numpy(),
+                    df_split[pcol].to_numpy(),
+                    df_split[ucol].to_numpy(),
+                )
+                sub = df_split[["target_fwd_ret", rcol]].dropna() if rcol in df_split.columns else pd.DataFrame()
+                mae = float(mean_absolute_error(sub["target_fwd_ret"], sub[rcol]) * 100.0) if not sub.empty else 0.0
+                rmse = float(root_mean_squared_error(sub["target_fwd_ret"], sub[rcol]) * 100.0) if not sub.empty else 0.0
+                rows.append({"split": split_name, "model": m, "mae_pct": round(mae, 3), "rmse_pct": round(rmse, 3), **pm})
+            return rows
+
+        oof_metrics = _eval_split(oof_df, "OOF_CV")
+        holdout_metrics = _eval_split(ho_df, "UNTOUCHED_HOLDOUT")
+
+        # 10-bin calibration reliability curve for ensemble
+        cal_bins: List[Dict[str, Any]] = []
+        if oof_df is not None and not oof_df.empty and "prob_up_ensemble" in oof_df.columns:
+            sub_c = oof_df[["target_up", "prob_up_ensemble"]].dropna()
+            probs = np.clip(sub_c["prob_up_ensemble"].to_numpy(), 0.0, 1.0)
+            y_true = sub_c["target_up"].to_numpy()
+            edges = np.linspace(0.0, 1.0, 11)
+            for i in range(10):
+                mask = (probs >= edges[i]) & (probs <= edges[i + 1] if i == 9 else probs < edges[i + 1])
+                if np.any(mask):
+                    cal_bins.append(
+                        {
+                            "bin": f"{int(edges[i]*100)}-{int(edges[i+1]*100)}%",
+                            "mean_pred_prob": round(float(np.mean(probs[mask])) * 100.0, 2),
+                            "actual_freq": round(float(np.mean(y_true[mask])) * 100.0, 2),
+                            "count": int(np.sum(mask)),
+                        }
+                    )
+
+        return _clean_value(
+            {
+                "horizon": horizon,
+                "oof_metrics": oof_metrics,
+                "holdout_metrics": holdout_metrics,
+                "calibration_curve": cal_bins,
+            }
+        )
+
+    @api.get("/api/v1/research/library")
+    def api_v1_research_library() -> Dict[str, Any]:
+        papers = [
+            {
+                "id": "RES-01",
+                "title": "The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting, and Non-Normality",
+                "authors": "Bailey & Lopez de Prado",
+                "year": 2014,
+                "venue": "Journal of Portfolio Management",
+                "type": "Peer-Reviewed",
+                "relevance": "High",
+                "status": "IMPLEMENTED_AND_TESTED",
+                "summary": "Adjusts Sharpe Ratio for multiple testing, skewness, and kurtosis; used in PassGateConfig (DSR >= 0.95).",
+            },
+            {
+                "id": "RES-02",
+                "title": "Advances in Financial Machine Learning (Purged K-Fold & Embargoing)",
+                "authors": "Marcos Lopez de Prado",
+                "year": 2018,
+                "venue": "Wiley / Practitioner-Academic",
+                "type": "Book / Methodology",
+                "relevance": "High",
+                "status": "IMPLEMENTED_AND_TESTED",
+                "summary": "Prevents overlapping forward-label leakage via purging and serial-correlation embargoing.",
+            },
+            {
+                "id": "RES-03",
+                "title": "Empirical Asset Pricing via Machine Learning",
+                "authors": "Gu, Kelly & Xiu",
+                "year": 2020,
+                "venue": "Review of Financial Studies",
+                "type": "Peer-Reviewed",
+                "relevance": "High",
+                "status": "PARTIALLY_IMPLEMENTED",
+                "summary": "Demonstrates regularized linear, tree ensembles (GBDT), and shallow MLPs on cross-sectional stock returns.",
+            },
+            {
+                "id": "RES-04",
+                "title": "Residual Momentum",
+                "authors": "Blitz, Huij & Martens",
+                "year": 2011,
+                "venue": "Journal of Empirical Finance",
+                "type": "Peer-Reviewed",
+                "relevance": "High",
+                "status": "RESEARCH_ONLY",
+                "summary": "Idiosyncratic momentum after hedging Fama-French factor exposures reduces crash risk vs raw momentum.",
+            },
+            {
+                "id": "RES-05",
+                "title": "Generalized Autoregressive Conditional Heteroskedasticity (GARCH)",
+                "authors": "Tim Bollerslev",
+                "year": 1986,
+                "venue": "Journal of Econometrics",
+                "type": "Peer-Reviewed",
+                "relevance": "High",
+                "status": "IMPLEMENTED_AND_TESTED",
+                "summary": "Causal 1-step-ahead conditional volatility forecasting used for target normalization and position sizing.",
+            },
+            {
+                "id": "RES-06",
+                "title": "A New Approach to the Economic Analysis of Nonstationary Time Series and the Business Cycle (HMM)",
+                "authors": "James D. Hamilton",
+                "year": 1989,
+                "venue": "Econometrica",
+                "type": "Peer-Reviewed",
+                "relevance": "Medium",
+                "status": "IMPLEMENTED_AND_TESTED",
+                "summary": "Markov-switching regime detection implemented with strictly causal forward filtering.",
+            },
+        ]
+        return {"papers": papers}
 
     # Serve production React SPA if built in web/dist
     if WEB_DIST_DIR.exists():

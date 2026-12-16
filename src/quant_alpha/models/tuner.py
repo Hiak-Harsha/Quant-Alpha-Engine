@@ -106,12 +106,14 @@ def tune_hyperparameters(
     embargo_bars: int,
     n_trials: int = 12,
     random_state: int = 42,
+    tune_frac: float = 0.40,
 ) -> Dict[str, Dict[str, Any]]:
-    """Tune key model families strictly on the initial training window to prevent test leakage."""
+    """Tune key model families strictly on the initial pre-CV training window to prevent test leakage."""
     ts = pd.to_datetime(timestamps).reset_index(drop=True)
     unique_ts = np.sort(ts.unique())
-    # Tune strictly on the earliest 60% of timeline so later walk-forward test folds remain unseen
-    cutoff_idx = max(int(len(unique_ts) * 0.6), min(len(unique_ts) - 1, 40))
+    # Tune strictly on the earliest `tune_frac` (default 40%) so walk-forward test folds (>=42%) remain unseen
+    frac = float(np.clip(tune_frac, 0.25, 0.60))
+    cutoff_idx = max(int(len(unique_ts) * frac), min(len(unique_ts) - 1, 40))
     cutoff_ts = unique_ts[cutoff_idx]
     mask = (ts <= cutoff_ts).to_numpy()
 

@@ -16,6 +16,7 @@ from quant_alpha.backtest.metrics import (
 )
 from quant_alpha.config import EngineSettings, HorizonConfig, PortfolioConfig
 from quant_alpha.models.zoo import MODEL_DISPLAY_NAMES
+from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE, estimate_one_way_cost_rate
 from quant_alpha.portfolio.construct import compute_signal_raw_weights, construct_portfolio_weights_df
 
 
@@ -67,12 +68,33 @@ def _simulate_model_portfolio(
     pcfg = portfolio_cfg or settings.portfolio
     w_norm = construct_portfolio_weights_df(weights_wide, portfolio_cfg=pcfg)
 
+    # Causal rebalance hysteresis band (2.5%): suppress micro-churn that loses to STT/slippage
+    rebalance_band = 0.025
+    w_vals = w_norm.to_numpy(copy=True)
+    for i in range(1, len(w_vals)):
+        prev_row = w_vals[i - 1]
+        curr_row = w_vals[i]
+        small_delta = (np.abs(curr_row - prev_row) < rebalance_band) & (curr_row != 0.0)
+        w_vals[i] = np.where(small_delta, prev_row, curr_row)
+    w_norm = pd.DataFrame(w_vals, index=w_norm.index, columns=w_norm.columns)
+
     # Shift weights by 1 bar so weight decided at close t-1 earns return at t
     w_prev = w_norm.shift(1).fillna(0.0)
     gross_ret = (w_prev * rets_wide).sum(axis=1)
-    turnover = (w_norm - w_prev).abs().sum(axis=1)
-    cost_rate = (horizon_cfg.tx_cost_bps + horizon_cfg.slippage_bps) / 10000.0
-    net_ret = gross_ret - turnover * cost_rate
+    delta_w = w_norm - w_prev
+    turnover = delta_w.abs().sum(axis=1)
+
+    slippage_rate = horizon_cfg.slippage_bps / 10000.0
+    buy_rates = np.array(
+        [estimate_one_way_cost_rate(str(t), side="BUY", schedule=DEFAULT_FEE_SCHEDULE) + slippage_rate for t in w_norm.columns],
+        dtype=float,
+    )
+    sell_rates = np.array(
+        [estimate_one_way_cost_rate(str(t), side="SELL", schedule=DEFAULT_FEE_SCHEDULE) + slippage_rate for t in w_norm.columns],
+        dtype=float,
+    )
+    trade_costs = (delta_w.clip(lower=0.0) * buy_rates + (-delta_w).clip(lower=0.0) * sell_rates).sum(axis=1)
+    net_ret = gross_ret - trade_costs
     return net_ret, turnover
 
 

@@ -8,11 +8,32 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from scipy.stats import kurtosis, norm, skew, spearmanr
-from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
 
 from quant_alpha.config import PassGateConfig
 
 EULER_MASCHERONI = 0.5772156649015329
+
+
+def compute_expected_calibration_error(
+    y_true_up: np.ndarray,
+    prob_up: np.ndarray,
+    n_bins: int = 10,
+) -> float:
+    """Compute Expected Calibration Error (ECE) across probability bins."""
+    if len(y_true_up) == 0:
+        return 0.0
+    bins = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n = float(len(y_true_up))
+    for i in range(n_bins):
+        lo, hi = bins[i], bins[i + 1]
+        mask = (prob_up >= lo) & (prob_up <= hi if i == n_bins - 1 else prob_up < hi)
+        if np.any(mask):
+            acc = float(np.mean(y_true_up[mask]))
+            conf = float(np.mean(prob_up[mask]))
+            ece += (float(np.sum(mask)) / n) * abs(acc - conf)
+    return float(ece)
 
 
 def compute_predictive_metrics(
@@ -21,7 +42,7 @@ def compute_predictive_metrics(
     pred_vol_norm: np.ndarray,
     prob_up: np.ndarray,
 ) -> Dict[str, float]:
-    """Compute Spearman Rank IC, Hit Rate vs Always-Long base rate, ROC-AUC, PR-AUC, and Brier."""
+    """Compute Spearman Rank IC, Hit Rate vs Always-Long base rate, ROC-AUC, PR-AUC, Brier, LogLoss, and ECE."""
     mask = np.isfinite(y_true_ret) & np.isfinite(pred_vol_norm) & np.isfinite(prob_up)
     if mask.sum() < 20:
         return {
@@ -32,6 +53,8 @@ def compute_predictive_metrics(
             "roc_auc": 0.5,
             "pr_auc": 0.5,
             "brier": 0.25,
+            "log_loss": 0.6931,
+            "ece": 0.0,
         }
 
     yt_r = y_true_ret[mask]
@@ -55,6 +78,8 @@ def compute_predictive_metrics(
         auc, pr_auc = 0.5, 0.5
 
     brier = float(brier_score_loss(yt_u, pb_u))
+    ll = float(log_loss(yt_u, pb_u, labels=[0, 1]))
+    ece = compute_expected_calibration_error(yt_u, pb_u)
     return {
         "spearman_ic": round(ic, 4),
         "hit_rate_pct": round(hit_rate, 2),
@@ -63,6 +88,8 @@ def compute_predictive_metrics(
         "roc_auc": round(auc, 4),
         "pr_auc": round(pr_auc, 4),
         "brier": round(brier, 4),
+        "log_loss": round(ll, 4),
+        "ece": round(ece, 4),
     }
 
 

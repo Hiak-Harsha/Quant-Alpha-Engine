@@ -10,6 +10,7 @@ from lightgbm import LGBMClassifier, LGBMRegressor
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
 from sklearn.impute import SimpleImputer
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.pipeline import Pipeline
@@ -23,6 +24,7 @@ MODEL_DISPLAY_NAMES: Dict[str, str] = {
     "extra_trees": "ExtraTrees Ensemble",
     "neural_mlp": "Regularized Neural MLP",
     "classical_quant": "Classical Multi-Signal Quant",
+    "cs_alpha": "Cross-Sectional Factor Alpha",
 }
 
 
@@ -201,4 +203,54 @@ def build_model_pair(
     if model_name == "classical_quant":
         return ClassicalSignalRegressor(), ClassicalSignalClassifier()
 
+    if model_name == "cs_alpha":
+        return CrossSectionalFactorRegressor(), CrossSectionalFactorClassifier()
+
     raise ValueError(f"Unknown model_name: {model_name}")
+
+
+class CrossSectionalFactorRegressor(BaseEstimator, RegressorMixin):
+    """Institutional cross-sectional factor model: Residual Momentum + Reversal + Low-Vol + Regime."""
+
+    def fit(self, X: pd.DataFrame, y: Optional[np.ndarray] = None) -> "CrossSectionalFactorRegressor":
+        self.feature_names_ = list(X.columns) if isinstance(X, pd.DataFrame) else []
+        return self
+
+    def _compute_factor_score(self, X: pd.DataFrame) -> np.ndarray:
+        if not isinstance(X, pd.DataFrame):
+            return np.zeros(len(X), dtype=float)
+        idio = (X.get("cs_rank_idio21", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy() - 0.5) * 2.0
+        mom21 = (X.get("cs_rank_ret21", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy() - 0.5) * 2.0
+        rev1 = (0.5 - X.get("cs_rank_ret1", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy()) * 2.0
+        low_vol = (0.5 - X.get("cs_rank_rv21", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy()) * 2.0
+        bull_p = X.get("prob_regime_bull", pd.Series(0.33, index=X.index)).fillna(0.33).to_numpy()
+        crisis_p = X.get("prob_regime_crisis", pd.Series(0.33, index=X.index)).fillna(0.33).to_numpy()
+
+        regime_mult = np.clip(1.0 + 0.25 * bull_p - 0.50 * crisis_p, 0.40, 1.25)
+        raw = (0.35 * idio + 0.25 * mom21 + 0.20 * rev1 + 0.20 * low_vol) * regime_mult
+        return np.clip(raw, -1.5, 1.5)
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self._compute_factor_score(X) * 0.30
+
+
+class CrossSectionalFactorClassifier(BaseEstimator, ClassifierMixin):
+    """Isotonic-calibrated probability classifier for Cross-Sectional Factor Alpha."""
+
+    def fit(self, X: pd.DataFrame, y: Optional[np.ndarray] = None) -> "CrossSectionalFactorClassifier":
+        self._reg = CrossSectionalFactorRegressor().fit(X, y)
+        self.classes_ = np.array([0, 1])
+        self._iso: Optional[IsotonicRegression] = None
+        if y is not None and len(y) >= 100 and len(np.unique(y)) > 1:
+            scores = self._reg._compute_factor_score(X)
+            if np.std(scores) > 1e-8:
+                self._iso = IsotonicRegression(y_min=0.05, y_max=0.95, out_of_bounds="clip").fit(scores, y)
+        return self
+
+    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        scores = self._reg._compute_factor_score(X)
+        if self._iso is not None:
+            prob_up = np.clip(self._iso.predict(scores), 0.05, 0.95)
+        else:
+            prob_up = np.clip(1.0 / (1.0 + np.exp(-1.2 * scores)), 0.05, 0.95)
+        return np.column_stack([1.0 - prob_up, prob_up])

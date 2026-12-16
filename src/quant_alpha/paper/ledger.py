@@ -7,7 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -21,7 +21,9 @@ from quant_alpha.config import (
     is_crypto_ticker,
 )
 from quant_alpha.data.market_feed import fetch_ohlcv
-from quant_alpha.predictor import LivePredictionReport
+
+if TYPE_CHECKING:
+    from quant_alpha.predictor import LivePredictionReport
 
 DEFAULT_LEDGER_PATH = PROJECT_ROOT / "paper_trading" / "paper_ledger.db"
 

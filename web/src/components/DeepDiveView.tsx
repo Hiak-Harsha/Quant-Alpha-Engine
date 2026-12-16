@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Calculator, HelpCircle } from "lucide-react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -14,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../api";
+import { CandlestickChart } from "./CandlestickChart";
 import type { AssetDetailResponse } from "../types";
 
 interface Props {
@@ -238,21 +237,13 @@ export function DeepDiveView({
           <div className="grid-2">
             <div className="panel">
               <div className="panel-head">
-                <h3 className="panel-title">{detail.report.ticker} — Trailing 90-Bar Price &amp; ATR Guardrails</h3>
+                <h3 className="panel-title">{detail.report.ticker} — TradingView OHLCV &amp; ATR Guardrails</h3>
               </div>
-              <div style={{ width: "100%", height: "270px" }}>
-                <ResponsiveContainer>
-                  <AreaChart data={detail.history}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis dataKey="date" tick={{ fill: "#94a3b8", fontSize: 11 }} minTickGap={25} />
-                    <YAxis domain={["auto", "auto"]} tick={{ fill: "#94a3b8", fontSize: 11 }} width={62} />
-                    <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: 8 }} />
-                    <ReferenceLine y={detail.report.take_profit_price} stroke="#10b981" strokeDasharray="4 4" label={{ value: "Target", fill: "#10b981", fontSize: 11 }} />
-                    <ReferenceLine y={detail.report.stop_loss_price} stroke="#f43f5e" strokeDasharray="4 4" label={{ value: "Stop", fill: "#f43f5e", fontSize: 11 }} />
-                    <Area type="monotone" dataKey="close" stroke="#38bdf8" fill="rgba(56,189,248,0.16)" strokeWidth={2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
+              <CandlestickChart
+                data={detail.history}
+                stopLoss={detail.report.stop_loss_price}
+                takeProfit={detail.report.take_profit_price}
+              />
             </div>
 
             <div className="panel">

@@ -38,9 +38,16 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   const [ordTicker, setOrdTicker] = useState(initialTicker);
   const [ordSide, setOrdSide] = useState<"BUY" | "SELL">("BUY");
+  const [ordType, setOrdType] = useState<"MARKET" | "LIMIT" | "STOP">("MARKET");
+  const [ordLimit, setOrdLimit] = useState<number>(0);
+  const [ordStop, setOrdStop] = useState<number>(0);
+  const [applySlippage, setApplySlippage] = useState<boolean>(true);
   const [ordQty, setOrdQty] = useState<number>(5);
   const [ordPrice, setOrdPrice] = useState<number>(100);
   const [preview, setPreview] = useState<OrderPreviewResponse | null>(null);
+
+  const activeAcc = accounts.find((a) => a.account_id === accountId);
+  const ccy = (activeAcc as { currency?: string } | undefined)?.currency === "USD" || accountId === "us_usd_desk" ? "$" : "₹";
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -81,11 +88,21 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
   useEffect(() => {
     if (ordQty > 0 && ordPrice > 0) {
       api
-        .previewOrder(accountId, ordTicker, ordSide, ordQty, ordPrice)
+        .previewOrder(
+          accountId,
+          ordTicker,
+          ordSide,
+          ordQty,
+          ordPrice,
+          ordType,
+          ordType === "LIMIT" && ordLimit > 0 ? ordLimit : undefined,
+          ordType === "STOP" && ordStop > 0 ? ordStop : undefined,
+          applySlippage,
+        )
         .then(setPreview)
         .catch(() => setPreview(null));
     }
-  }, [accountId, ordTicker, ordSide, ordQty, ordPrice, portfolio?.cash_balance]);
+  }, [accountId, ordTicker, ordSide, ordQty, ordPrice, ordType, ordLimit, ordStop, applySlippage, portfolio?.cash_balance]);
 
   const handleCreateOrReset = async () => {
     setErrMsg(null);
@@ -120,6 +137,10 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         take_profit: match ? match.take_profit : ordPrice * 1.06,
         signal_verdict: match ? match.raw_verdict : "",
         signal_ret_pct: match ? match.composite_ret_pct : 0,
+        order_type: ordType,
+        limit_price: ordType === "LIMIT" && ordLimit > 0 ? ordLimit : undefined,
+        stop_price: ordType === "STOP" && ordStop > 0 ? ordStop : undefined,
+        apply_slippage: applySlippage,
       });
       setStatusMsg(res.message);
       await reloadDesk(accountId);
@@ -155,6 +176,10 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   return (
     <div>
+      <div className="banner-warn" style={{ marginBottom: "0.75rem" }}>
+        <strong>SIMULATED PAPER-TRADING ENVIRONMENT ({ccy === "$" ? "US USD" : "INDIA INR"}):</strong> Virtual execution
+        only — no live broker connection or real-money orders.
+      </div>
       {/* Account & Tester Switcher */}
       <div className="panel" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
         <div className="controls">
@@ -247,7 +272,38 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         {/* Left: Real-World Order Ticket */}
         <div className="panel">
           <div className="panel-head">
-            <h3 className="panel-title">Simulated Order Ticket (Real Indian Fee Engine)</h3>
+            <h3 className="panel-title">Simulated Order Ticket ({ccy === "$" ? "US Fees" : "Indian Delivery Fees"})</h3>
+            <div className="controls">
+              <select value={ordType} onChange={(e) => setOrdType(e.target.value as "MARKET" | "LIMIT" | "STOP")}>
+                <option value="MARKET">MARKET</option>
+                <option value="LIMIT">LIMIT</option>
+                <option value="STOP">STOP</option>
+              </select>
+              {ordType === "LIMIT" && (
+                <input
+                  type="number"
+                  step="0.05"
+                  placeholder="Limit Price"
+                  value={ordLimit || ""}
+                  onChange={(e) => setOrdLimit(Number(e.target.value))}
+                  style={{ width: "110px" }}
+                />
+              )}
+              {ordType === "STOP" && (
+                <input
+                  type="number"
+                  step="0.05"
+                  placeholder="Stop Price"
+                  value={ordStop || ""}
+                  onChange={(e) => setOrdStop(Number(e.target.value))}
+                  style={{ width: "110px" }}
+                />
+              )}
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.78rem" }}>
+                <input type="checkbox" checked={applySlippage} onChange={(e) => setApplySlippage(e.target.checked)} />
+                Spread/Slippage
+              </label>
+            </div>
           </div>
           <div className="controls" style={{ marginBottom: "0.75rem" }}>
             <select value={ordTicker} onChange={(e) => setOrdTicker(e.target.value)} style={{ flex: 1 }}>

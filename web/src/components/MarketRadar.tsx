@@ -20,6 +20,16 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
   const [search, setSearch] = useState("");
   const [segment, setSegment] = useState("ALL");
   const [signalFilter, setSignalFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState<"composite_ret_pct" | "prob_up_pct" | "garch_vol_pct" | "alloc_pct" | "ticker">("composite_ret_pct");
+  const [sortAsc, setSortAsc] = useState(false);
+
+  const toggleSort = (col: typeof sortBy) => {
+    if (sortBy === col) setSortAsc((p) => !p);
+    else {
+      setSortBy(col);
+      setSortAsc(col === "ticker");
+    }
+  };
 
   const segments = useMemo(() => {
     if (!scan) return ["ALL"];
@@ -28,7 +38,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
 
   const filteredRows = useMemo(() => {
     if (!scan) return [];
-    return scan.scan_rows.filter((r) => {
+    const base = scan.scan_rows.filter((r) => {
       if (segment !== "ALL" && r.market !== segment) return false;
       if (search && !r.ticker.toUpperCase().includes(search.toUpperCase())) return false;
       if (signalFilter === "BULLISH" && !r.raw_verdict.includes("BULLISH")) return false;
@@ -36,7 +46,15 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
       if (signalFilter === "GATED_PASS" && !r.gate_passed) return false;
       return true;
     });
-  }, [scan, segment, search, signalFilter]);
+    return [...base].sort((a, b) => {
+      if (sortBy === "ticker") {
+        return sortAsc ? a.ticker.localeCompare(b.ticker) : b.ticker.localeCompare(a.ticker);
+      }
+      const av = Number(a[sortBy] ?? 0);
+      const bv = Number(b[sortBy] ?? 0);
+      return sortAsc ? av - bv : bv - av;
+    });
+  }, [scan, segment, search, signalFilter, sortBy, sortAsc]);
 
   if (loading && !scan) {
     return <div className="panel">Loading market radar &amp; closed-bar forecasts...</div>;
@@ -298,15 +316,15 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
           <table>
             <thead>
               <tr>
-                <th>Ticker</th>
+                <th className="clickable" onClick={() => toggleSort("ticker")}>Ticker {sortBy === "ticker" ? (sortAsc ? "▲" : "▼") : ""}</th>
                 <th>Segment</th>
                 <th>Bar Date</th>
                 <th>Close</th>
                 <th>1-Bar %</th>
                 <th>Model View</th>
-                <th>Est. Move</th>
+                <th className="clickable" onClick={() => toggleSort("composite_ret_pct")}>Est. Move {sortBy === "composite_ret_pct" ? (sortAsc ? "▲" : "▼") : ""}</th>
                 <th>Pred. Close</th>
-                <th>Up Prob</th>
+                <th className="clickable" onClick={() => toggleSort("prob_up_pct")}>Up Prob {sortBy === "prob_up_pct" ? (sortAsc ? "▲" : "▼") : ""}</th>
                 <th>Agree</th>
                 <th>GARCH Vol</th>
                 <th>Regime</th>

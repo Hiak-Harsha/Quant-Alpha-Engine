@@ -13,6 +13,7 @@ import pandas as pd
 from scipy.stats import pearsonr, spearmanr
 
 from quant_alpha.config import is_crypto_ticker
+from quant_alpha.markets import classify_instrument
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE, compute_order_fees, estimate_round_trip_breakeven_pct
 from quant_alpha.paper.ledger import DEFAULT_LEDGER_PATH, PaperLedger
 from quant_alpha.portfolio.construct import is_cash_long_only_asset
@@ -41,7 +42,9 @@ class PaperBrokerSimulator:
         self.db_path = Path(db_path) if db_path is not None else DEFAULT_LEDGER_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
-        self.ensure_account("default_student", "Student Research Desk", starting_cash=100000.0)
+        self.ensure_account("default_student", "Student Research Desk", starting_cash=100000.0, market="INDIA", currency="INR")
+        self.ensure_account("india_inr_desk", "India NSE/BSE Paper Desk (INR)", starting_cash=500000.0, market="INDIA", currency="INR")
+        self.ensure_account("us_usd_desk", "US NYSE/NASDAQ Paper Desk (USD)", starting_cash=25000.0, market="US", currency="USD")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=15)
@@ -57,10 +60,17 @@ class PaperBrokerSimulator:
                     owner_name TEXT NOT NULL,
                     starting_cash REAL NOT NULL,
                     cash_balance REAL NOT NULL,
+                    market TEXT NOT NULL DEFAULT 'INDIA',
+                    currency TEXT NOT NULL DEFAULT 'INR',
                     created_at_utc TEXT NOT NULL
                 )
                 """
             )
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(sim_accounts)").fetchall()}
+            if "market" not in cols:
+                conn.execute("ALTER TABLE sim_accounts ADD COLUMN market TEXT NOT NULL DEFAULT 'INDIA'")
+            if "currency" not in cols:
+                conn.execute("ALTER TABLE sim_accounts ADD COLUMN currency TEXT NOT NULL DEFAULT 'INR'")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS sim_positions (
@@ -104,16 +114,31 @@ class PaperBrokerSimulator:
                 """
             )
 
-    def ensure_account(self, account_id: str, owner_name: str, starting_cash: float = 100000.0) -> None:
+    def ensure_account(
+        self,
+        account_id: str,
+        owner_name: str,
+        starting_cash: float = 100000.0,
+        market: str = "INDIA",
+        currency: str = "INR",
+    ) -> None:
         """Create a simulated portfolio account if absent."""
         now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO sim_accounts (account_id, owner_name, starting_cash, cash_balance, created_at_utc)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO sim_accounts (account_id, owner_name, starting_cash, cash_balance, market, currency, created_at_utc)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (account_id.strip(), owner_name.strip(), float(starting_cash), float(starting_cash), now_str),
+                (
+                    account_id.strip(),
+                    owner_name.strip(),
+                    float(starting_cash),
+                    float(starting_cash),
+                    market.strip().upper(),
+                    currency.strip().upper(),
+                    now_str,
+                ),
             )
 
     def reset_account(self, account_id: str, starting_cash: float = 100000.0) -> None:
@@ -147,18 +172,62 @@ class PaperBrokerSimulator:
         side: str,
         qty: float,
         price: float,
+        order_type: str = "MARKET",
+        limit_price: Optional[float] = None,
+        stop_price: Optional[float] = None,
+        apply_slippage: bool = False,
+        spread_bps: float = 2.0,
+        slippage_bps: float = 2.0,
     ) -> OrderPreview:
-        """Validate execution rules (cash long-only, integer shares, available balance) & compute fees."""
+        """Validate execution rules (market/currency, cash long-only, limit/stop, spread/slippage) & compute fees."""
         acc = self.get_account(account_id)
         side_u = side.upper()
+        otype = order_type.upper().strip()
         t_clean = ticker.strip().upper()
         p = float(price)
         q = float(qty)
 
         if side_u not in {"BUY", "SELL"}:
             return OrderPreview(False, "Side must be BUY or SELL.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+        if otype not in {"MARKET", "LIMIT", "STOP"}:
+            return OrderPreview(False, "order_type must be MARKET, LIMIT, or STOP.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
         if p <= 0.0 or q <= 0.0:
             return OrderPreview(False, "Quantity and price must be positive.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+
+        # Enforce strict currency isolation on dedicated India/US desks
+        acc_mkt = str(acc.get("market", "INDIA")).upper()
+        inst_spec = classify_instrument(t_clean)
+        if account_id in {"india_inr_desk", "us_usd_desk"} and inst_spec.market in {"INDIA", "US"} and inst_spec.market != acc_mkt:
+            return OrderPreview(
+                False,
+                f"Account '{account_id}' is {acc_mkt} ({acc.get('currency', 'INR')}) only; {t_clean} trades in {inst_spec.market} ({inst_spec.currency}).",
+                t_clean,
+                side_u,
+                q,
+                p,
+                0.0,
+                {},
+                0.0,
+                0.0,
+            )
+
+        if otype == "LIMIT":
+            if limit_price is None or float(limit_price) <= 0.0:
+                return OrderPreview(False, "LIMIT order requires positive limit_price.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+            lp = float(limit_price)
+            if (side_u == "BUY" and p > lp) or (side_u == "SELL" and p < lp):
+                return OrderPreview(False, f"LIMIT {side_u} @ {lp:,.2f} not filled at market {p:,.2f}.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+            p = min(p, lp) if side_u == "BUY" else max(p, lp)
+        elif otype == "STOP":
+            if stop_price is None or float(stop_price) <= 0.0:
+                return OrderPreview(False, "STOP order requires positive stop_price.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+            sp = float(stop_price)
+            if (side_u == "BUY" and p < sp) or (side_u == "SELL" and p > sp):
+                return OrderPreview(False, f"STOP {side_u} @ {sp:,.2f} not triggered at market {p:,.2f}.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+
+        if apply_slippage and otype in {"MARKET", "STOP"}:
+            impact_frac = (max(0.0, spread_bps) * 0.5 + max(0.0, slippage_bps)) / 10000.0
+            p = round(p * (1.0 + impact_frac) if side_u == "BUY" else p * (1.0 - impact_frac), 4)
         if not is_crypto_ticker(t_clean) and abs(q - round(q)) > 1e-6:
             return OrderPreview(
                 False,
@@ -244,9 +313,23 @@ class PaperBrokerSimulator:
         signal_verdict: str = "",
         signal_ret_pct: float = 0.0,
         notes: str = "",
+        order_type: str = "MARKET",
+        limit_price: Optional[float] = None,
+        stop_price: Optional[float] = None,
+        apply_slippage: bool = False,
     ) -> Tuple[bool, str]:
         """Execute a validated virtual order with exact broker fees & realized P&L accounting."""
-        prev = self.preview_order(account_id, ticker, side, qty, fill_price)
+        prev = self.preview_order(
+            account_id,
+            ticker,
+            side,
+            qty,
+            fill_price,
+            order_type=order_type,
+            limit_price=limit_price,
+            stop_price=stop_price,
+            apply_slippage=apply_slippage,
+        )
         if not prev.valid:
             return False, prev.reason
 

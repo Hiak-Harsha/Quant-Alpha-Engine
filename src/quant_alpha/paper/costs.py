@@ -126,3 +126,21 @@ def estimate_round_trip_breakeven_pct(
     buy_fee = compute_order_fees(ticker, "BUY", val, schedule)["total_fee"]
     sell_fee = compute_order_fees(ticker, "SELL", val, schedule)["total_fee"]
     return round(((buy_fee + sell_fee) / val) * 100.0, 3)
+
+
+def estimate_one_way_cost_rate(
+    ticker: str,
+    notional_value: float = 100000.0,
+    side: str = "BOTH",
+    schedule: FeeSchedule = DEFAULT_FEE_SCHEDULE,
+) -> float:
+    """Return fractional one-way transaction cost rate (e.g. 0.00118 for 11.8 bps) for backtesting."""
+    val = max(1.0, float(notional_value))
+    side_u = side.upper()
+    if side_u == "BUY":
+        return compute_order_fees(ticker, "BUY", val, schedule)["total_fee"] / val
+    if side_u == "SELL":
+        return compute_order_fees(ticker, "SELL", val, schedule)["total_fee"] / val
+    buy_fee = compute_order_fees(ticker, "BUY", val, schedule)["total_fee"]
+    sell_fee = compute_order_fees(ticker, "SELL", val, schedule)["total_fee"]
+    return (buy_fee + sell_fee) / (2.0 * val)

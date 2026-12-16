@@ -18,7 +18,7 @@ from quant_alpha.config import ARTIFACTS_DIR, HorizonConfig, ensure_directories
 from quant_alpha.features.pipeline import PreparedDataset
 from quant_alpha.features.regime import MarketRegimeDetector
 from quant_alpha.models.tuner import tune_hyperparameters
-from quant_alpha.models.validation import PurgedWalkForwardSplit
+from quant_alpha.models.validation import PurgedWalkForwardSplit, split_chronological_holdout
 from quant_alpha.models.zoo import build_model_pair
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ DEFAULT_MODELS: Tuple[str, ...] = (
     "extra_trees",
     "neural_mlp",
     "classical_quant",
+    "cs_alpha",
 )
 
 
@@ -47,6 +48,7 @@ class MultiModelEnsembleResult:
     final_regime_detector: MarketRegimeDetector
     ticker_to_id: Dict[str, float] = field(default_factory=dict)
     shap_importance: pd.DataFrame = field(default_factory=pd.DataFrame)
+    holdout_predictions: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 def _compute_ic(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -55,6 +57,33 @@ def _compute_ic(y_true: np.ndarray, y_pred: np.ndarray) -> float:
         return 0.0
     corr, _ = spearmanr(y_true[mask], y_pred[mask])
     return float(corr) if np.isfinite(corr) else 0.0
+
+
+def _select_causal_features(
+    X_tr: pd.DataFrame,
+    y_tr: np.ndarray,
+    min_abs_ic: float = 0.005,
+    min_keep: int = 24,
+) -> List[str]:
+    """Select features with non-trivial Spearman Rank IC strictly inside the training fold."""
+    always_keep = {
+        c
+        for c in X_tr.columns
+        if str(c).startswith(("sig_", "cs_rank_", "prob_regime_", "regime_"))
+    }
+    scored: List[Tuple[str, float]] = []
+    for col in X_tr.columns:
+        if col in always_keep:
+            continue
+        ic = abs(_compute_ic(y_tr, X_tr[col].to_numpy(dtype=float)))
+        scored.append((str(col), ic))
+
+    scored.sort(key=lambda item: item[1], reverse=True)
+    kept = [c for c, ic in scored if ic >= min_abs_ic]
+    if len(kept) < min_keep:
+        kept = [c for c, _ in scored[:min_keep]]
+    selected = [c for c in X_tr.columns if c in always_keep or c in set(kept)]
+    return selected if selected else list(X_tr.columns)
 
 
 def _learn_ensemble_weights(
@@ -123,17 +152,23 @@ def train_and_evaluate_walkforward(
     n_optuna_trials: int = 12,
     random_state: int = 42,
     save_artifacts: bool = True,
+    holdout_frac: float = 0.15,
 ) -> MultiModelEnsembleResult:
-    """Run leak-free purged walk-forward training, regime detection, tuning, and ensemble stacking."""
+    """Run leak-free purged walk-forward training, regime detection, tuning, and untouched holdout evaluation."""
     models = list(model_names or DEFAULT_MODELS)
     panel = dataset.panel_df.copy().reset_index(drop=True)
     base_features = list(dataset.feature_cols)
 
-    # Initial causal regime features on tuning subset only inside tuner
-    X_base = panel[base_features].copy()
-    y_vol = panel[dataset.target_vol_ret_col].to_numpy(dtype=float)
-    y_dir = panel[dataset.target_dir_col].to_numpy(dtype=int)
-    timestamps = panel["Timestamp"]
+    dev_idx, holdout_idx = split_chronological_holdout(
+        panel["Timestamp"], holdout_frac=holdout_frac, purge_bars=horizon_cfg.purge_bars
+    )
+    dev_panel = panel.iloc[dev_idx].reset_index(drop=True)
+
+    # Initial causal regime features on tuning subset only inside tuner (strictly within dev_panel)
+    X_base = dev_panel[base_features].copy()
+    y_vol = dev_panel[dataset.target_vol_ret_col].to_numpy(dtype=float)
+    y_dir = dev_panel[dataset.target_dir_col].to_numpy(dtype=int)
+    timestamps = dev_panel["Timestamp"]
 
     tuned_params: Dict[str, Dict[str, Any]] = {m: {} for m in models}
     if tune:
@@ -172,8 +207,11 @@ def train_and_evaluate_walkforward(
 
         X_tr = pd.concat([X_base.iloc[tr_idx].reset_index(drop=True), tr_regime.reset_index(drop=True)], axis=1)
         X_te = pd.concat([X_base.iloc[te_idx].reset_index(drop=True), te_regime.reset_index(drop=True)], axis=1)
+        fold_cols = _select_causal_features(X_tr, y_vol[tr_idx])
+        X_tr_sel = X_tr[fold_cols]
+        X_te_sel = X_te[fold_cols]
 
-        fold_out = panel.loc[
+        fold_out = dev_panel.loc[
             te_idx,
             [
                 "Timestamp",
@@ -197,11 +235,11 @@ def train_and_evaluate_walkforward(
 
         for m in models:
             reg_model, clf_model = build_model_pair(m, params=tuned_params.get(m), random_state=random_state)
-            reg_model.fit(X_tr, y_vol[tr_idx])
-            clf_model.fit(X_tr, y_dir[tr_idx])
+            reg_model.fit(X_tr_sel, y_vol[tr_idx])
+            clf_model.fit(X_tr_sel, y_dir[tr_idx])
 
-            pred_vol = np.clip(reg_model.predict(X_te), -3.0, 3.0)
-            prob_up = clf_model.predict_proba(X_te)[:, 1]
+            pred_vol = np.clip(reg_model.predict(X_te_sel), -3.0, 3.0)
+            prob_up = clf_model.predict_proba(X_te_sel)[:, 1]
             pred_ret = pred_vol * fold_out["horizon_vol"].to_numpy()
 
             fold_out[f"pred_vol_{m}"] = pred_vol
@@ -243,16 +281,66 @@ def train_and_evaluate_walkforward(
     ens_sign = np.sign(oof_df["pred_vol_ensemble"].to_numpy())[:, None]
     oof_df["model_agreement_pct"] = (np.sign(vol_preds_mat) == ens_sign).mean(axis=1) * 100.0
 
+    # Evaluate once on untouched final holdout (using models fit strictly on dev_panel)
+    holdout_df = pd.DataFrame()
+    if len(holdout_idx) > 0:
+        holdout_panel = panel.iloc[holdout_idx].reset_index(drop=True)
+        dev_regime = MarketRegimeDetector(random_state=random_state).fit(X_base, timestamps=timestamps)
+        dev_reg_feats = dev_regime.predict_proba(X_base, timestamps=timestamps)
+        ho_X_base = holdout_panel[base_features].copy()
+        ho_reg_feats = dev_regime.predict_proba(ho_X_base, timestamps=holdout_panel["Timestamp"])
+
+        X_dev_full = pd.concat([X_base.reset_index(drop=True), dev_reg_feats.reset_index(drop=True)], axis=1)
+        X_ho_full = pd.concat([ho_X_base.reset_index(drop=True), ho_reg_feats.reset_index(drop=True)], axis=1)
+
+        holdout_df = holdout_panel[
+            [
+                "Timestamp",
+                "ticker",
+                "close_price",
+                "bar_ret_1",
+                "est_ann_vol",
+                "horizon_vol",
+                "target_fwd_ret",
+                "target_vol_norm_ret",
+                "target_up",
+            ]
+        ].copy().reset_index(drop=True)
+        for rc in regime_cols:
+            holdout_df[rc] = ho_reg_feats[rc].to_numpy()
+
+        for m in models:
+            reg_m, clf_m = build_model_pair(m, params=tuned_params.get(m), random_state=random_state)
+            reg_m.fit(X_dev_full, y_vol)
+            clf_m.fit(X_dev_full, y_dir)
+            pv = np.clip(reg_m.predict(X_ho_full), -3.0, 3.0)
+            pu = clf_m.predict_proba(X_ho_full)[:, 1]
+            holdout_df[f"pred_vol_{m}"] = pv
+            holdout_df[f"pred_ret_{m}"] = pv * holdout_df["horizon_vol"].to_numpy()
+            holdout_df[f"prob_up_{m}"] = pu
+
+        w_vec = np.array([weights[m] for m in models])
+        ho_vol_mat = np.column_stack([holdout_df[f"pred_vol_{m}"].to_numpy() for m in models])
+        ho_prob_mat = np.column_stack([holdout_df[f"prob_up_{m}"].to_numpy() for m in models])
+        holdout_df["pred_vol_ensemble"] = ho_vol_mat @ w_vec
+        holdout_df["prob_up_ensemble"] = ho_prob_mat @ w_vec
+        holdout_df["pred_ret_ensemble"] = holdout_df["pred_vol_ensemble"] * holdout_df["horizon_vol"]
+
     # Fit final production models on 100% of available canonical history
-    final_regime = MarketRegimeDetector(random_state=random_state).fit(X_base, timestamps=timestamps)
-    full_regime_df = final_regime.predict_proba(X_base, timestamps=timestamps)
-    X_full = pd.concat([X_base.reset_index(drop=True), full_regime_df.reset_index(drop=True)], axis=1)
+    X_all_base = panel[base_features].copy()
+    y_all_vol = panel[dataset.target_vol_ret_col].to_numpy(dtype=float)
+    y_all_dir = panel[dataset.target_dir_col].to_numpy(dtype=int)
+    all_ts = panel["Timestamp"]
+
+    final_regime = MarketRegimeDetector(random_state=random_state).fit(X_all_base, timestamps=all_ts)
+    full_regime_df = final_regime.predict_proba(X_all_base, timestamps=all_ts)
+    X_full = pd.concat([X_all_base.reset_index(drop=True), full_regime_df.reset_index(drop=True)], axis=1)
 
     final_models: Dict[str, Tuple[Any, Any]] = {}
     for m in models:
         reg_model, clf_model = build_model_pair(m, params=tuned_params.get(m), random_state=random_state)
-        reg_model.fit(X_full, y_vol)
-        clf_model.fit(X_full, y_dir)
+        reg_model.fit(X_full, y_all_vol)
+        clf_model.fit(X_full, y_all_dir)
         final_models[m] = (reg_model, clf_model)
 
     shap_df = pd.DataFrame()
@@ -270,6 +358,7 @@ def train_and_evaluate_walkforward(
         final_regime_detector=final_regime,
         ticker_to_id=dataset.ticker_to_id,
         shap_importance=shap_df,
+        holdout_predictions=holdout_df,
     )
 
     if save_artifacts:
@@ -299,6 +388,8 @@ def save_ensemble_artifacts(result: MultiModelEnsembleResult) -> Path:
         compress=3,
     )
     result.oof_predictions.to_parquet(out_dir / "oof_predictions.parquet", index=False)
+    if not result.holdout_predictions.empty:
+        result.holdout_predictions.to_parquet(out_dir / "holdout_predictions.parquet", index=False)
     for stale in ("leaderboard.parquet", "equity_curves.parquet", "drawdown_curves.parquet", "per_asset_summary.parquet"):
         (out_dir / stale).unlink(missing_ok=True)
     if not result.shap_importance.empty:
@@ -311,11 +402,34 @@ def save_ensemble_artifacts(result: MultiModelEnsembleResult) -> Path:
                 "ensemble_weights": result.ensemble_weights,
                 "tuned_params": result.tuned_params,
                 "n_oof_rows": int(len(result.oof_predictions)),
+                "n_holdout_rows": int(len(result.holdout_predictions)),
                 "n_features": int(len(result.feature_cols)),
             },
             f,
             indent=2,
         )
+
+    try:
+        from datetime import datetime, timezone
+
+        from quant_alpha.models.registry import ModelRegistry
+
+        version_tag = datetime.now(timezone.utc).strftime("v%Y%m%d-%H%M%S")
+        ModelRegistry().register(
+            model_id=f"ensemble_{result.horizon_name}",
+            version=version_tag,
+            horizon=result.horizon_name,
+            market="MULTI",
+            n_oof_rows=int(len(result.oof_predictions)),
+            n_holdout_rows=int(len(result.holdout_predictions)),
+            n_features=int(len(result.feature_cols)),
+            metrics={"ensemble_weights": result.ensemble_weights},
+            artifact_path=str(out_dir),
+            status="VALIDATION",
+        )
+    except Exception as exc:
+        logger.debug("ModelRegistry registration skipped: %s", exc)
+
     return out_dir
 
 

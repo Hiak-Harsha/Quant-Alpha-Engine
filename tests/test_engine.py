@@ -437,9 +437,12 @@ def test_backtester_accounting_benchmark_metrics_and_gating() -> None:
         portfolio=PortfolioConfig(max_single_asset_weight=1.0, max_cluster_weight=1.0, max_sector_weight=1.0, max_gross_exposure=1.0),
     )
     net_ret, turnover = _simulate_model_portfolio(toy_oof, "pred_vol_ensemble", "prob_up_ensemble", hcfg, settings, settings.portfolio)
+    from quant_alpha.paper.costs import estimate_one_way_cost_rate
+
     # At t=0: weight > 0 decided; at t=1 earns +0.02 * w0 - cost(dw)
     assert turnover.iloc[0] > 0.0
-    assert np.isclose(net_ret.iloc[0], -turnover.iloc[0] * ((hcfg.tx_cost_bps + hcfg.slippage_bps) / 10000.0))
+    expected_rate = estimate_one_way_cost_rate("SPY", side="BUY") + (hcfg.slippage_bps / 10000.0)
+    assert np.isclose(net_ret.iloc[0], -turnover.iloc[0] * expected_rate)
 
     # Full run_backtest_comparison check on synthetic 30-bar OOF data
     rng = np.random.default_rng(7)
@@ -841,6 +844,252 @@ def test_daily_nan_backfill_from_intraday_and_fast_info() -> None:
     # Internal missing bar must use settled 1h close (141.27), NOT today's live last_price (144.68)
     assert np.isclose(float(repaired_gap.loc[pd.Timestamp("2026-11-26"), "Close"]), 141.27)
     assert np.isclose(float(repaired_gap.loc[pd.Timestamp("2026-11-27"), "Close"]), 144.68)
+
+
+def test_purged_kfold_applies_purge_and_embargo() -> None:
+    from quant_alpha.models.validation import PurgedKFoldSplit
+
+    dates = pd.Series(np.repeat(pd.date_range("2022-01-03", periods=100, freq="B"), 2))
+    unique_all = np.sort(dates.unique())
+    splitter = PurgedKFoldSplit(n_splits=4, purge_bars=6, embargo_bars=4)
+    folds = list(splitter.split(dates))
+    assert len(folds) == 4
+    for tr_idx, te_idx in folds:
+        tr_dates = set(dates.iloc[tr_idx])
+        te_min_pos = int(np.searchsorted(unique_all, dates.iloc[te_idx].min()))
+        te_max_pos = int(np.searchsorted(unique_all, dates.iloc[te_idx].max()))
+        # Purge before test start
+        for p in range(max(0, te_min_pos - 6), te_min_pos):
+            assert unique_all[p] not in tr_dates
+        # Embargo after test end
+        for p in range(te_max_pos + 1, min(len(unique_all), te_max_pos + 5)):
+            assert unique_all[p] not in tr_dates
+
+
+def test_chronological_holdout_isolation() -> None:
+    from quant_alpha.models.validation import split_chronological_holdout
+
+    dates = pd.Series(np.repeat(pd.date_range("2022-01-03", periods=120, freq="B"), 2))
+    dev_idx, ho_idx = split_chronological_holdout(dates, holdout_frac=0.15, purge_bars=8)
+    assert len(dev_idx) > 0 and len(ho_idx) > 0
+    unique_all = np.sort(dates.unique())
+    dev_max_pos = int(np.searchsorted(unique_all, dates.iloc[dev_idx].max()))
+    ho_min_pos = int(np.searchsorted(unique_all, dates.iloc[ho_idx].min()))
+    assert (ho_min_pos - dev_max_pos) >= 8
+
+
+def test_untouched_holdout_in_walkforward() -> None:
+    ohlcv_map = {
+        "SPY": _synthetic_ohlcv(340, seed=10),
+        "QQQ": _synthetic_ohlcv(340, seed=11),
+        "^VIX": _synthetic_ohlcv(340, seed=12) * 0.2,
+    }
+    hcfg = HORIZON_CONFIGS["swing"]
+    dataset = build_universe_dataset(["SPY", "QQQ"], ohlcv_map, macro_df=None, horizon_cfg=hcfg)
+    res = train_and_evaluate_walkforward(
+        dataset=dataset,
+        horizon_cfg=hcfg,
+        model_names=["linear_ridge", "classical_quant"],
+        tune=False,
+        save_artifacts=False,
+        holdout_frac=0.15,
+    )
+    assert not res.holdout_predictions.empty
+    assert res.oof_predictions["Timestamp"].max() < res.holdout_predictions["Timestamp"].min()
+    assert "pred_vol_ensemble" in res.holdout_predictions.columns
+
+
+def test_backtest_uses_instrument_specific_costs() -> None:
+    from quant_alpha.backtest.engine import _simulate_model_portfolio
+    from quant_alpha.paper.costs import estimate_one_way_cost_rate
+
+    assert estimate_one_way_cost_rate("RELIANCE.NS") > estimate_one_way_cost_rate("SPY")
+
+    dates = pd.date_range("2023-01-02", periods=30, freq="B")
+    hcfg = HORIZON_CONFIGS["next_day"]
+    settings = EngineSettings()
+
+    def _make_oof(ticker: str) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "Timestamp": dates,
+                "ticker": ticker,
+                "bar_ret_1": np.zeros(len(dates)),
+                "est_ann_vol": np.full(len(dates), 0.15),
+                "prob_regime_crisis": np.zeros(len(dates)),
+                "pred_vol_m": np.where(np.arange(len(dates)) % 2 == 0, 0.8, 0.0),
+                "prob_up_m": np.where(np.arange(len(dates)) % 2 == 0, 0.75, 0.5),
+            }
+        )
+
+    net_in, _ = _simulate_model_portfolio(_make_oof("RELIANCE.NS"), "pred_vol_m", "prob_up_m", hcfg, settings)
+    net_us, _ = _simulate_model_portfolio(_make_oof("SPY"), "pred_vol_m", "prob_up_m", hcfg, settings)
+    # Zero gross return -> net return equals negative cost drag; India cash equity has higher STT/stamp drag than US ETF
+    assert float(net_in.sum()) < float(net_us.sum()) < 0.0
+
+
+def test_market_adapters_and_ece_metric() -> None:
+    from quant_alpha.backtest.metrics import compute_expected_calibration_error
+    from quant_alpha.markets import INDIA_MARKET, US_MARKET, classify_instrument
+
+    in_spec = classify_instrument("RELIANCE.NS")
+    us_spec = classify_instrument("AAPL")
+    assert in_spec.market == "INDIA" and in_spec.currency == "INR" and in_spec.long_only_cash is True
+    assert us_spec.market == "US" and us_spec.currency == "USD" and us_spec.long_only_cash is False
+
+    in_sess = INDIA_MARKET.session_status(pd.Timestamp("2026-12-16 06:00:00", tz="UTC"))
+    us_sess = US_MARKET.session_status(pd.Timestamp("2026-12-16 15:00:00", tz="UTC"))
+    assert in_sess["is_open"] is True
+    assert us_sess["is_open"] is True
+
+    y = np.array([0, 0, 1, 1, 0, 1, 1, 0, 1, 1])
+    p = np.array([0.1, 0.2, 0.8, 0.9, 0.2, 0.7, 0.85, 0.15, 0.8, 0.9])
+    ece = compute_expected_calibration_error(y, p, n_bins=5)
+    assert 0.0 <= ece < 0.25
+
+
+def test_feature_registry_and_model_registry(tmp_path) -> None:
+    from quant_alpha.features.registry import evaluate_feature_registry
+    from quant_alpha.models.registry import ModelRegistry
+
+    rng = np.random.default_rng(99)
+    dates = np.repeat(pd.date_range("2023-01-02", periods=20, freq="B"), 6)
+    tickers = np.tile(["A", "B", "C", "D", "E", "F"], 20)
+    target = rng.normal(0.0, 1.0, size=len(dates))
+    panel = pd.DataFrame(
+        {
+            "Timestamp": dates,
+            "ticker": tickers,
+            "ret_5": target + rng.normal(0.0, 0.2, size=len(dates)),
+            "noise_feat": rng.normal(0.0, 1.0, size=len(dates)),
+            "target_vol_norm_ret": target,
+        }
+    )
+    recs = evaluate_feature_registry(panel, ["ret_5", "noise_feat"], min_cross_section=4)
+    assert len(recs) == 2
+    by_name = {r["feature"]: r for r in recs}
+    assert by_name["ret_5"]["status"] == "STRONG_EVIDENCE"
+    assert abs(by_name["ret_5"]["mean_ic"]) > 0.5
+
+    reg = ModelRegistry(tmp_path / "registry.json")
+    reg.register("ens", "v1", "next_day", "INDIA", 500, 100, 50, {"sharpe": 1.2}, "artifacts/next_day")
+    reg.transition("ens", "v1", "APPROVED")
+    deployed = reg.transition("ens", "v1", "DEPLOYED")
+    assert deployed["status"] == "DEPLOYED"
+    assert len(reg.list_entries("next_day")) == 1
+
+
+def test_api_v1_endpoints() -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+
+    client = TestClient(app)
+    r_health = client.get("/api/health")
+    assert r_health.status_code == 200
+    r_mkts = client.get("/api/v1/markets/status")
+    assert r_mkts.status_code == 200
+    body = r_mkts.json()
+    assert "india" in body and "us" in body
+    assert body["india"]["currency_symbol"] == "₹"
+    assert body["us"]["currency_symbol"] == "$"
+    r_reg = client.get("/api/v1/models/registry")
+    assert r_reg.status_code == 200
+    r_lib = client.get("/api/v1/research/library")
+    assert r_lib.status_code == 200
+    assert len(r_lib.json()["papers"]) >= 5
+
+
+def test_cross_sectional_factor_alpha_model() -> None:
+    from quant_alpha.models.zoo import build_model_pair
+
+    rng = np.random.default_rng(123)
+    n = 150
+    X = pd.DataFrame(
+        {
+            "cs_rank_idio21": rng.uniform(0.0, 1.0, size=n),
+            "cs_rank_ret21": rng.uniform(0.0, 1.0, size=n),
+            "cs_rank_ret1": rng.uniform(0.0, 1.0, size=n),
+            "cs_rank_rv21": rng.uniform(0.0, 1.0, size=n),
+            "prob_regime_bull": np.full(n, 0.5),
+            "prob_regime_crisis": np.full(n, 0.1),
+        }
+    )
+    y = (X["cs_rank_idio21"] > 0.5).astype(int).to_numpy()
+    reg, clf = build_model_pair("cs_alpha")
+    reg.fit(X, y)
+    clf.fit(X, y)
+    preds = reg.predict(X)
+    probs = clf.predict_proba(X)[:, 1]
+    assert len(preds) == n
+    assert np.all((probs >= 0.05) & (probs <= 0.95))
+
+
+def test_in_fold_causal_feature_pruning() -> None:
+    from quant_alpha.models.ensemble import _select_causal_features
+
+    rng = np.random.default_rng(55)
+    n = 300
+    y = rng.normal(0.0, 1.0, size=n)
+    X = pd.DataFrame(
+        {
+            "strong_signal": y + rng.normal(0.0, 0.2, size=n),
+            "pure_noise": rng.normal(0.0, 1.0, size=n),
+            "cs_rank_idio21": rng.uniform(0.0, 1.0, size=n),
+            "prob_regime_bull": np.full(n, 0.5),
+        }
+    )
+    selected = _select_causal_features(X, y, min_abs_ic=0.05, min_keep=1)
+    assert "strong_signal" in selected
+    assert "cs_rank_idio21" in selected
+    assert "prob_regime_bull" in selected
+    assert "pure_noise" not in selected
+
+
+def test_paper_simulator_inr_usd_isolation_and_limit_stop_orders(tmp_path) -> None:
+    from quant_alpha.paper.simulator import PaperBrokerSimulator
+
+    sim = PaperBrokerSimulator(tmp_path / "sim.db")
+    accts = {a["account_id"]: a for a in sim.list_accounts()}
+    assert "india_inr_desk" in accts and accts["india_inr_desk"]["currency"] == "INR"
+    assert "us_usd_desk" in accts and accts["us_usd_desk"]["currency"] == "USD"
+
+    # Cross-market isolation on dedicated desks
+    bad_us = sim.preview_order("india_inr_desk", "AAPL", "BUY", 1, 200.0)
+    assert not bad_us.valid and "INR" in bad_us.reason
+    bad_in = sim.preview_order("us_usd_desk", "RELIANCE.NS", "BUY", 1, 1300.0)
+    assert not bad_in.valid and "USD" in bad_in.reason
+
+    # LIMIT order validation
+    lim_fail = sim.preview_order("us_usd_desk", "AAPL", "BUY", 2, 205.0, order_type="LIMIT", limit_price=200.0)
+    assert not lim_fail.valid
+    lim_ok = sim.preview_order("us_usd_desk", "AAPL", "BUY", 2, 198.0, order_type="LIMIT", limit_price=200.0)
+    assert lim_ok.valid and lim_ok.price == 198.0
+
+    # Slippage on MARKET BUY increases fill price
+    mkt_slip = sim.preview_order("us_usd_desk", "AAPL", "BUY", 2, 200.0, apply_slippage=True, spread_bps=4.0, slippage_bps=3.0)
+    assert mkt_slip.valid and mkt_slip.price > 200.0
+
+    # STOP SELL triggers only when price <= stop_price
+    ok, _ = sim.execute_order("us_usd_desk", "AAPL", "BUY", 2, 200.0)
+    assert ok
+    stop_no = sim.preview_order("us_usd_desk", "AAPL", "SELL", 2, 195.0, order_type="STOP", stop_price=190.0)
+    assert not stop_no.valid
+    stop_yes = sim.preview_order("us_usd_desk", "AAPL", "SELL", 2, 189.0, order_type="STOP", stop_price=190.0)
+    assert stop_yes.valid
+
+
+def test_api_security_api_key_guard(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+
+    monkeypatch.setenv("QUANT_ALPHA_API_KEY", "secret-quant-key")
+    client = TestClient(app)
+    r_unauth = client.post("/api/paper/accounts", json={"owner_name": "Tester", "starting_cash": 10000})
+    assert r_unauth.status_code == 401
+    r_health = client.get("/api/health")
+    assert r_health.status_code == 200
 
 
 

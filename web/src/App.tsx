@@ -1,41 +1,89 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BarChart3,
   BookOpen,
   Briefcase,
   Compass,
+  Cpu,
+  FlaskConical,
+  Library,
   Microscope,
+  Moon,
   RefreshCw,
+  Search,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sun,
 } from "lucide-react";
 import { api } from "./api";
+import { AlphaDiscoveryView } from "./components/AlphaDiscoveryView";
 import { BacktestView } from "./components/BacktestView";
 import { DeepDiveView } from "./components/DeepDiveView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { GuideAuditView } from "./components/GuideAuditView";
 import { MarketRadar } from "./components/MarketRadar";
+import { ModelObservatoryView } from "./components/ModelObservatoryView";
 import { PaperDeskView } from "./components/PaperDeskView";
+import { PortfolioRiskView } from "./components/PortfolioRiskView";
+import { PredictionLabView } from "./components/PredictionLabView";
+import { ResearchLibraryView } from "./components/ResearchLibraryView";
 import type { ConfigResponse, ScanResponse } from "./types";
 
-type TabId = "radar" | "deep_dive" | "paper" | "backtest" | "guide";
+type TabId = "radar" | "deep_dive" | "predictions" | "alpha" | "backtest" | "risk" | "paper" | "models" | "research" | "guide";
+type MarketScope = "INDIA" | "US" | "CROSS";
+
+const MARKET_DEFAULT_UNIVERSE: Record<MarketScope, string> = {
+  INDIA: "india_market_gold_silver",
+  US: "us_equities",
+  CROSS: "diversified_all",
+};
 
 export default function App() {
   const [config, setConfig] = useState<ConfigResponse | null>(null);
+  const [market, setMarket] = useState<MarketScope>("INDIA");
   const [universe, setUniverse] = useState("india_market_gold_silver");
   const [horizon, setHorizon] = useState("next_day");
   const [activeTab, setActiveTab] = useState<TabId>("radar");
   const [selectedTicker, setSelectedTicker] = useState("GOLDBEES.NS");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+  const [marketsStatus, setMarketsStatus] = useState<{
+    india?: { is_open: boolean; status_label: string };
+    us?: { is_open: boolean; status_label: string };
+  }>({});
 
   const [scan, setScan] = useState<ScanResponse | null>(null);
   const [scanLoading, setScanLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
     api
       .getConfig()
-      .then((cfg) => {
-        setConfig(cfg);
-      })
+      .then((cfg) => setConfig(cfg))
       .catch((err: Error) => setError(err.message));
+    api
+      .getMarketsStatus()
+      .then((ms) => setMarketsStatus(ms))
+      .catch(() => {});
   }, []);
 
   const loadScan = async (refresh = false) => {
@@ -55,25 +103,68 @@ export default function App() {
     loadScan(false);
   }, [horizon, universe]);
 
-  const availableTickers = config?.universes[universe] ?? ["GOLDBEES.NS", "SILVERBEES.NS", "RELIANCE.NS", "HAL.NS", "BTC-USD"];
-  const session = scan?.market_session ?? config?.market_session;
+  const handleMarketChange = (next: MarketScope) => {
+    setMarket(next);
+    const targetUniverse = MARKET_DEFAULT_UNIVERSE[next];
+    if (config?.universes && targetUniverse in config.universes) {
+      setUniverse(targetUniverse);
+      const firstTicker = config.universes[targetUniverse]?.[0];
+      if (firstTicker) setSelectedTicker(firstTicker);
+    } else {
+      setUniverse(targetUniverse);
+    }
+  };
+
+  const availableTickers =
+    config?.universes[universe] ?? ["GOLDBEES.NS", "SILVERBEES.NS", "RELIANCE.NS", "HAL.NS", "BTC-USD"];
+  const activeSession = market === "US" ? marketsStatus.us : marketsStatus.india ?? scan?.market_session ?? config?.market_session;
+
+  const cmdMatches = useMemo(() => {
+    const q = cmdQuery.trim().toUpperCase();
+    const tabs: Array<{ kind: "tab"; id: TabId; label: string }> = [
+      { kind: "tab", id: "radar", label: "Market Radar & Overview" },
+      { kind: "tab", id: "deep_dive", label: "Stock Research Terminal" },
+      { kind: "tab", id: "predictions", label: "Prediction & Calibration Lab" },
+      { kind: "tab", id: "alpha", label: "Alpha Discovery Lab" },
+      { kind: "tab", id: "backtest", label: "Strategy & Backtest" },
+      { kind: "tab", id: "risk", label: "Portfolio & Tail Risk" },
+      { kind: "tab", id: "paper", label: "Paper Trading Desk (Simulated)" },
+      { kind: "tab", id: "models", label: "Model Observatory & Registry" },
+      { kind: "tab", id: "research", label: "Quantitative Research Library" },
+      { kind: "tab", id: "guide", label: "Guide, Fees & Data Health" },
+    ];
+    const filteredTabs = q ? tabs.filter((t) => t.label.toUpperCase().includes(q)) : tabs;
+    const filteredTickers = availableTickers
+      .filter((t) => !q || t.toUpperCase().includes(q))
+      .slice(0, 10)
+      .map((t) => ({ kind: "ticker" as const, ticker: t }));
+    return { filteredTabs, filteredTickers };
+  }, [cmdQuery, availableTickers]);
 
   return (
     <div>
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <Activity size={20} color="#38bdf8" />
-            <span>QUANT ALPHA // TERMINAL</span>
-            {session && (
-              <span className={`badge ${session.is_open ? "badge-live" : "badge-neut"}`}>
-                {session.status_label}
+            <Activity size={18} color="var(--accent)" />
+            <span>QUANT ALPHA</span>
+            {activeSession && (
+              <span className={`badge ${activeSession.is_open ? "badge-live" : "badge-neut"}`}>
+                {activeSession.status_label}
               </span>
             )}
           </div>
 
           <div className="controls">
-            <select value={universe} onChange={(e) => setUniverse(e.target.value)}>
+            <div className="market-seg" role="group" aria-label="Market Selector">
+              {(["INDIA", "US", "CROSS"] as MarketScope[]).map((m) => (
+                <button key={m} className={market === m ? "active" : ""} onClick={() => handleMarketChange(m)}>
+                  {m === "INDIA" ? "India (NSE/BSE)" : m === "US" ? "US (NYSE/NASDAQ)" : "Cross-Market"}
+                </button>
+              ))}
+            </div>
+
+            <select aria-label="Universe" value={universe} onChange={(e) => setUniverse(e.target.value)}>
               {Object.keys(config?.universes ?? { india_market_gold_silver: [] }).map((u) => (
                 <option key={u} value={u}>
                   {u}
@@ -81,7 +172,7 @@ export default function App() {
               ))}
             </select>
 
-            <select value={horizon} onChange={(e) => setHorizon(e.target.value)}>
+            <select aria-label="Horizon" value={horizon} onChange={(e) => setHorizon(e.target.value)}>
               {Object.entries(
                 config?.horizons ?? {
                   next_day: { display_name: "Next Day / Tomorrow (1D -> 1D)" },
@@ -94,79 +185,180 @@ export default function App() {
               ))}
             </select>
 
+            <button className="btn" onClick={() => setCmdOpen(true)} title="Command Palette (Ctrl/Cmd+K)">
+              <Search size={14} /> <span className="mono">⌘K</span>
+            </button>
+
+            <button
+              className="btn"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              title="Toggle Theme"
+            >
+              {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+
             <button className="btn btn-primary" onClick={() => loadScan(true)} disabled={scanLoading}>
-              <RefreshCw size={14} /> {scanLoading ? "Refreshing..." : "Refresh Live Quotes"}
+              <RefreshCw size={14} /> {scanLoading ? "Refreshing..." : "Refresh"}
             </button>
           </div>
         </div>
       </header>
 
-      <nav className="nav-bar">
-        <button className={`nav-pill ${activeTab === "radar" ? "active" : ""}`} onClick={() => setActiveTab("radar")}>
-          <Compass size={15} /> Market Radar &amp; Tomorrow
-        </button>
-        <button className={`nav-pill ${activeTab === "deep_dive" ? "active" : ""}`} onClick={() => setActiveTab("deep_dive")}>
-          <Microscope size={15} /> Signal Deep Dive &amp; Why
-        </button>
-        <button className={`nav-pill ${activeTab === "paper" ? "active" : ""}`} onClick={() => setActiveTab("paper")}>
-          <Briefcase size={15} /> Paper Trading Simulator
-        </button>
-        <button className={`nav-pill ${activeTab === "backtest" ? "active" : ""}`} onClick={() => setActiveTab("backtest")}>
-          <BarChart3 size={15} /> Alpha Proof &amp; Backtest
-        </button>
-        <button className={`nav-pill ${activeTab === "guide" ? "active" : ""}`} onClick={() => setActiveTab("guide")}>
-          <BookOpen size={15} /> Guide, Fees &amp; Data Health
-        </button>
-      </nav>
+      <div className="app-shell">
+        <aside className="sidebar" aria-label="Primary Navigation">
+          <div>
+            <div className="sidebar-group-title">Intelligence</div>
+            <button className={`sidebar-item ${activeTab === "radar" ? "active" : ""}`} onClick={() => setActiveTab("radar")}>
+              <Compass size={15} /> Market Radar
+            </button>
+            <button className={`sidebar-item ${activeTab === "deep_dive" ? "active" : ""}`} onClick={() => setActiveTab("deep_dive")}>
+              <Microscope size={15} /> Stock Terminal
+            </button>
+          </div>
 
-      <main className="main-wrap">
-        {error && <div className="banner-warn">{error}</div>}
+          <div>
+            <div className="sidebar-group-title">Quantitative Lab</div>
+            <button className={`sidebar-item ${activeTab === "predictions" ? "active" : ""}`} onClick={() => setActiveTab("predictions")}>
+              <SlidersHorizontal size={15} /> Prediction Lab
+            </button>
+            <button className={`sidebar-item ${activeTab === "alpha" ? "active" : ""}`} onClick={() => setActiveTab("alpha")}>
+              <FlaskConical size={15} /> Alpha Discovery
+            </button>
+            <button className={`sidebar-item ${activeTab === "backtest" ? "active" : ""}`} onClick={() => setActiveTab("backtest")}>
+              <BarChart3 size={15} /> Strategy &amp; Backtest
+            </button>
+          </div>
 
-        {activeTab === "radar" && (
-          <MarketRadar
-            scan={scan}
-            loading={scanLoading}
-            onSelectTicker={(t) => {
-              setSelectedTicker(t);
-              setActiveTab("deep_dive");
-            }}
-            onQuickTrade={(t) => {
-              setSelectedTicker(t);
-              setActiveTab("paper");
-            }}
-          />
-        )}
+          <div>
+            <div className="sidebar-group-title">Execution &amp; Risk</div>
+            <button className={`sidebar-item ${activeTab === "risk" ? "active" : ""}`} onClick={() => setActiveTab("risk")}>
+              <ShieldAlert size={15} /> Portfolio &amp; Risk
+            </button>
+            <button className={`sidebar-item ${activeTab === "paper" ? "active" : ""}`} onClick={() => setActiveTab("paper")}>
+              <Briefcase size={15} /> Paper Trading
+            </button>
+          </div>
 
-        {activeTab === "deep_dive" && (
-          <DeepDiveView
-            ticker={selectedTicker}
-            universe={universe}
-            horizon={horizon}
-            availableTickers={availableTickers}
-            onChangeTicker={setSelectedTicker}
-            onSendToPaper={(t) => {
-              setSelectedTicker(t);
-              setActiveTab("paper");
-            }}
-          />
-        )}
+          <div>
+            <div className="sidebar-group-title">Governance</div>
+            <button className={`sidebar-item ${activeTab === "models" ? "active" : ""}`} onClick={() => setActiveTab("models")}>
+              <Cpu size={15} /> Model Observatory
+            </button>
+            <button className={`sidebar-item ${activeTab === "research" ? "active" : ""}`} onClick={() => setActiveTab("research")}>
+              <Library size={15} /> Research Library
+            </button>
+            <button className={`sidebar-item ${activeTab === "guide" ? "active" : ""}`} onClick={() => setActiveTab("guide")}>
+              <BookOpen size={15} /> Data Health &amp; Fees
+            </button>
+          </div>
+        </aside>
 
-        {activeTab === "paper" && (
-          <PaperDeskView
-            horizon={horizon}
-            universe={universe}
-            availableTickers={availableTickers}
-            scanRows={scan?.scan_rows ?? []}
-            initialTicker={selectedTicker}
-          />
-        )}
+        <main className="shell-content">
+          <ErrorBoundary>
+            {error && <div className="banner-warn">{error}</div>}
 
-        {activeTab === "backtest" && <BacktestView horizon={horizon} />}
+            {activeTab === "radar" && (
+              <MarketRadar
+                scan={scan}
+                loading={scanLoading}
+                onSelectTicker={(t) => {
+                  setSelectedTicker(t);
+                  setActiveTab("deep_dive");
+                }}
+                onQuickTrade={(t) => {
+                  setSelectedTicker(t);
+                  setActiveTab("paper");
+                }}
+              />
+            )}
 
-        {activeTab === "guide" && (
-          <GuideAuditView horizon={horizon} universe={universe} feeSchedule={config?.fee_schedule ?? {}} />
-        )}
-      </main>
+            {activeTab === "deep_dive" && (
+              <DeepDiveView
+                ticker={selectedTicker}
+                universe={universe}
+                horizon={horizon}
+                availableTickers={availableTickers}
+                onChangeTicker={setSelectedTicker}
+                onSendToPaper={(t) => {
+                  setSelectedTicker(t);
+                  setActiveTab("paper");
+                }}
+              />
+            )}
+
+            {activeTab === "predictions" && <PredictionLabView horizon={horizon} />}
+
+            {activeTab === "alpha" && <AlphaDiscoveryView horizon={horizon} />}
+
+            {activeTab === "backtest" && <BacktestView horizon={horizon} />}
+
+            {activeTab === "risk" && <PortfolioRiskView horizon={horizon} universe={universe} />}
+
+            {activeTab === "paper" && (
+              <PaperDeskView
+                horizon={horizon}
+                universe={universe}
+                availableTickers={availableTickers}
+                scanRows={scan?.scan_rows ?? []}
+                initialTicker={selectedTicker}
+              />
+            )}
+
+            {activeTab === "models" && <ModelObservatoryView horizon={horizon} />}
+
+            {activeTab === "research" && <ResearchLibraryView />}
+
+            {activeTab === "guide" && (
+              <GuideAuditView horizon={horizon} universe={universe} feeSchedule={config?.fee_schedule ?? {}} />
+            )}
+          </ErrorBoundary>
+        </main>
+      </div>
+
+      {cmdOpen && (
+        <div className="cmd-backdrop" onClick={() => setCmdOpen(false)}>
+          <div className="cmd-modal" onClick={(e) => e.stopPropagation()}>
+            <input
+              autoFocus
+              className="cmd-input"
+              placeholder="Jump to instrument (e.g. RELIANCE.NS, NVDA) or workspace..."
+              value={cmdQuery}
+              onChange={(e) => setCmdQuery(e.target.value)}
+            />
+            <div className="cmd-list">
+              {cmdMatches.filteredTickers.map((item) => (
+                <button
+                  key={item.ticker}
+                  className="cmd-item"
+                  onClick={() => {
+                    setSelectedTicker(item.ticker);
+                    setActiveTab("deep_dive");
+                    setCmdOpen(false);
+                    setCmdQuery("");
+                  }}
+                >
+                  <span className="mono">{item.ticker}</span>
+                  <span className="muted">Open Stock Terminal</span>
+                </button>
+              ))}
+              {cmdMatches.filteredTabs.map((t) => (
+                <button
+                  key={t.id}
+                  className="cmd-item"
+                  onClick={() => {
+                    setActiveTab(t.id);
+                    setCmdOpen(false);
+                    setCmdQuery("");
+                  }}
+                >
+                  <span>{t.label}</span>
+                  <span className="muted">Workspace</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

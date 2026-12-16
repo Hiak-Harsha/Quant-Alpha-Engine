@@ -9,19 +9,53 @@ import type {
   ScanResponse,
 } from "./types";
 
+const _IN_FLIGHT = new Map<string, Promise<unknown>>();
+const _RESP_CACHE = new Map<string, { ts: number; data: unknown }>();
+const CACHE_TTL_MS = 15_000;
+
 async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    let msg = `${res.status} ${res.statusText}`;
-    try {
-      const body = (await res.json()) as { detail?: string };
-      if (body.detail) msg = body.detail;
-    } catch {
-      /* keep status text */
+  const isGet = !init || !init.method || init.method.toUpperCase() === "GET";
+  if (isGet) {
+    const hit = _RESP_CACHE.get(url);
+    if (hit && Date.now() - hit.ts < CACHE_TTL_MS) {
+      return hit.data as T;
     }
-    throw new Error(msg);
+    const inflight = _IN_FLIGHT.get(url);
+    if (inflight) {
+      return inflight as Promise<T>;
+    }
   }
-  return (await res.json()) as T;
+
+  const work = (async () => {
+    const res = await fetch(url, init);
+    if (!res.ok) {
+      let msg = `${res.status} ${res.statusText}`;
+      try {
+        const body = (await res.json()) as { detail?: string };
+        if (body.detail) msg = body.detail;
+      } catch {
+        /* keep status text */
+      }
+      throw new Error(msg);
+    }
+    const data = (await res.json()) as T;
+    if (isGet) {
+      _RESP_CACHE.set(url, { ts: Date.now(), data });
+    } else {
+      _RESP_CACHE.clear();
+    }
+    return data;
+  })();
+
+  if (isGet) {
+    _IN_FLIGHT.set(url, work);
+    try {
+      return await work;
+    } finally {
+      _IN_FLIGHT.delete(url);
+    }
+  }
+  return work;
 }
 
 export const api = {
@@ -60,11 +94,21 @@ export const api = {
     reqJson<PaperPortfolioResponse>(
       `/api/paper/portfolio?account_id=${encodeURIComponent(account_id)}&horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,
     ),
-  previewOrder: (account_id: string, ticker: string, side: string, qty: number, price: number) =>
+  previewOrder: (
+    account_id: string,
+    ticker: string,
+    side: string,
+    qty: number,
+    price: number,
+    order_type = "MARKET",
+    limit_price?: number,
+    stop_price?: number,
+    apply_slippage = false,
+  ) =>
     reqJson<OrderPreviewResponse>("/api/paper/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ account_id, ticker, side, qty, price }),
+      body: JSON.stringify({ account_id, ticker, side, qty, price, order_type, limit_price, stop_price, apply_slippage }),
     }),
   executeOrder: (payload: {
     account_id: string;
@@ -77,6 +121,10 @@ export const api = {
     take_profit: number;
     signal_verdict: string;
     signal_ret_pct: number;
+    order_type?: string;
+    limit_price?: number;
+    stop_price?: number;
+    apply_slippage?: boolean;
   }) =>
     reqJson<{ ok: boolean; message: string }>("/api/paper/order", {
       method: "POST",
@@ -93,4 +141,65 @@ export const api = {
       method: "POST",
     }),
   getCorrelation: () => reqJson<CorrelationResponse>("/api/paper/correlation"),
+  getMarketsStatus: () =>
+    reqJson<{
+      india: { market: string; local_time: string; currency_symbol: string; is_open: boolean; status_label: string };
+      us: { market: string; local_time: string; currency_symbol: string; is_open: boolean; status_label: string };
+    }>("/api/v1/markets/status"),
+  getModelsRegistry: (horizon?: string) =>
+    reqJson<{
+      entries: Array<Record<string, unknown>>;
+      active_bundles: Array<Record<string, unknown>>;
+    }>(`/api/v1/models/registry${horizon ? `?horizon=${encodeURIComponent(horizon)}` : ""}`),
+  getFactorsRegistry: (horizon: string) =>
+    reqJson<{
+      horizon: string;
+      factors: Array<{
+        feature: string;
+        category: string;
+        mean_ic: number;
+        ic_std: number;
+        ic_ir: number;
+        positive_ic_pct: number;
+        turnover_proxy: number;
+        missing_pct: number;
+        status: string;
+        n_timestamps: number;
+      }>;
+      shap_top: Array<{ feature: string; mean_abs_shap: number }>;
+      note?: string;
+    }>(`/api/v1/factors/registry?horizon=${encodeURIComponent(horizon)}`),
+  getPortfolioRisk: (horizon: string, universe: string) =>
+    reqJson<{
+      tickers: string[];
+      correlation: Array<Record<string, string | number>>;
+      risk_metrics: Array<{
+        ticker: string;
+        ann_vol_pct: number;
+        var_95_pct: number;
+        cvar_95_pct: number;
+        max_dd_126d_pct: number;
+      }>;
+    }>(`/api/v1/portfolio/risk?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`),
+  getPredictionsLab: (horizon: string) =>
+    reqJson<{
+      horizon: string;
+      oof_metrics: Array<Record<string, string | number>>;
+      holdout_metrics: Array<Record<string, string | number>>;
+      calibration_curve: Array<{ bin: string; mean_pred_prob: number; actual_freq: number; count: number }>;
+    }>(`/api/v1/predictions/lab?horizon=${encodeURIComponent(horizon)}`),
+  getResearchLibrary: () =>
+    reqJson<{
+      papers: Array<{
+        id: string;
+        title: string;
+        authors: string;
+        year: number;
+        venue: string;
+        type: string;
+        relevance: string;
+        status: string;
+        summary: string;
+      }>;
+    }>("/api/v1/research/library"),
 };

@@ -78,6 +78,7 @@ export function BacktestView({ horizon }: Props) {
                 <th>Beta</th>
                 <th>HAC t</th>
                 <th>DSR</th>
+                <th>ECE</th>
                 <th>Max DD %</th>
                 <th>Verdict</th>
               </tr>
@@ -101,6 +102,7 @@ export function BacktestView({ horizon }: Props) {
                   <td className="num">{Number(row.beta_to_bh ?? 0).toFixed(3)}</td>
                   <td className="num">{Number(row.hac_t_stat ?? 0).toFixed(2)}</td>
                   <td className="num">{Number(row.dsr_prob ?? 0).toFixed(3)}</td>
+                  <td className="num">{Number(row.ece ?? 0).toFixed(4)}</td>
                   <td className="num dn">{Number(row.max_drawdown_pct ?? 0).toFixed(2)}%</td>
                   <td>
                     <span className={`badge ${row.gate_passed ? "badge-live" : "badge-gate"}`}>
