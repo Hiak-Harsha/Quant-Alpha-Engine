@@ -46,7 +46,11 @@ export default function App() {
   const [horizon, setHorizon] = useState("next_day");
   const [activeTab, setActiveTab] = useState<TabId>("radar");
   const [selectedTicker, setSelectedTicker] = useState("GOLDBEES.NS");
-  const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    const saved = typeof window !== "undefined" ? window.localStorage.getItem("quant_alpha_theme") : null;
+    return saved === "dark" ? "dark" : "light";
+  });
+  const [autoLive, setAutoLive] = useState<boolean>(true);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [marketsStatus, setMarketsStatus] = useState<{
@@ -60,7 +64,24 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    try {
+      window.localStorage.setItem("quant_alpha_theme", theme);
+    } catch {
+      /* ignore storage errors */
+    }
   }, [theme]);
+
+  useEffect(() => {
+    if (!autoLive) return;
+    const timer = window.setInterval(() => {
+      api.getMarketsStatus().then((ms) => setMarketsStatus(ms)).catch(() => {});
+      api
+        .getScan(horizon, universe, false)
+        .then((data) => setScan(data))
+        .catch(() => {});
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [autoLive, horizon, universe]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -102,6 +123,13 @@ export default function App() {
   useEffect(() => {
     loadScan(false);
   }, [horizon, universe]);
+
+  useEffect(() => {
+    const tickers = config?.universes?.[universe];
+    if (tickers && tickers.length > 0 && !tickers.includes(selectedTicker)) {
+      setSelectedTicker(tickers[0]);
+    }
+  }, [universe, config]);
 
   const handleMarketChange = (next: MarketScope) => {
     setMarket(next);
@@ -187,6 +215,16 @@ export default function App() {
 
             <button className="btn" onClick={() => setCmdOpen(true)} title="Command Palette (Ctrl/Cmd+K)">
               <Search size={14} /> <span className="mono">⌘K</span>
+            </button>
+
+            <button
+              className="btn"
+              onClick={() => setAutoLive((v) => !v)}
+              title="Toggle 30s Live Market Auto-Sync"
+            >
+              <span className={`badge ${autoLive ? "badge-live" : "badge-neut"}`}>
+                {autoLive ? "LIVE 30s" : "PAUSED"}
+              </span>
             </button>
 
             <button

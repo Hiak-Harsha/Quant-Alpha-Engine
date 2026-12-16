@@ -14,6 +14,7 @@ from scipy.stats import pearsonr, spearmanr
 
 from quant_alpha.config import is_crypto_ticker
 from quant_alpha.markets import classify_instrument
+from quant_alpha.paper.brokers import compute_broker_order_fees, get_broker_profile
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE, compute_order_fees, estimate_round_trip_breakeven_pct
 from quant_alpha.paper.ledger import DEFAULT_LEDGER_PATH, PaperLedger
 from quant_alpha.portfolio.construct import is_cash_long_only_asset
@@ -178,19 +179,24 @@ class PaperBrokerSimulator:
         apply_slippage: bool = False,
         spread_bps: float = 2.0,
         slippage_bps: float = 2.0,
+        broker_id: str = "simulated",
+        product_type: str = "CNC",
     ) -> OrderPreview:
-        """Validate execution rules (market/currency, cash long-only, limit/stop, spread/slippage) & compute fees."""
+        """Validate execution rules (market/currency, CNC/MIS, limit/stop/bracket, slippage) & compute fees."""
         acc = self.get_account(account_id)
         side_u = side.upper()
         otype = order_type.upper().strip()
+        prod_u = (product_type or "CNC").upper().strip()
         t_clean = ticker.strip().upper()
         p = float(price)
         q = float(qty)
 
         if side_u not in {"BUY", "SELL"}:
             return OrderPreview(False, "Side must be BUY or SELL.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
-        if otype not in {"MARKET", "LIMIT", "STOP"}:
-            return OrderPreview(False, "order_type must be MARKET, LIMIT, or STOP.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+        if otype not in {"MARKET", "LIMIT", "STOP", "BRACKET"}:
+            return OrderPreview(False, "order_type must be MARKET, LIMIT, STOP, or BRACKET.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
+        if prod_u not in {"CNC", "MIS"}:
+            return OrderPreview(False, "product_type must be CNC (Delivery) or MIS (Intraday).", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
         if p <= 0.0 or q <= 0.0:
             return OrderPreview(False, "Quantity and price must be positive.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
 
@@ -225,7 +231,7 @@ class PaperBrokerSimulator:
             if (side_u == "BUY" and p < sp) or (side_u == "SELL" and p > sp):
                 return OrderPreview(False, f"STOP {side_u} @ {sp:,.2f} not triggered at market {p:,.2f}.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
 
-        if apply_slippage and otype in {"MARKET", "STOP"}:
+        if apply_slippage and otype in {"MARKET", "STOP", "BRACKET"}:
             impact_frac = (max(0.0, spread_bps) * 0.5 + max(0.0, slippage_bps)) / 10000.0
             p = round(p * (1.0 + impact_frac) if side_u == "BUY" else p * (1.0 - impact_frac), 4)
         if not is_crypto_ticker(t_clean) and abs(q - round(q)) > 1e-6:
@@ -243,15 +249,25 @@ class PaperBrokerSimulator:
             )
 
         notional = round(q * p, 2)
-        fees = compute_order_fees(t_clean, side_u, notional, DEFAULT_FEE_SCHEDULE)
-        breakeven = estimate_round_trip_breakeven_pct(t_clean, notional, DEFAULT_FEE_SCHEDULE)
+        if broker_id == "simulated" and prod_u == "CNC":
+            fees = compute_order_fees(t_clean, side_u, notional, DEFAULT_FEE_SCHEDULE)
+            breakeven = estimate_round_trip_breakeven_pct(t_clean, notional, DEFAULT_FEE_SCHEDULE)
+        else:
+            fees = compute_broker_order_fees(t_clean, side_u, q, notional, broker_id=broker_id, product_type=prod_u)
+            buy_f = compute_broker_order_fees(t_clean, "BUY", q, notional, broker_id=broker_id, product_type=prod_u)["total_fee"]
+            sell_f = compute_broker_order_fees(t_clean, "SELL", q, notional, broker_id=broker_id, product_type=prod_u)["total_fee"]
+            breakeven = round(((buy_f + sell_f) / max(1.0, notional)) * 100.0, 3)
+
+        prof = get_broker_profile(broker_id)
+        margin_div = prof.mis_leverage if prod_u == "MIS" else 1.0
+        required_margin = round(notional / max(1.0, margin_div), 2)
 
         if side_u == "BUY":
-            total_debit = notional + fees["total_fee"]
+            total_debit = required_margin + fees["total_fee"]
             if total_debit > float(acc["cash_balance"]) + 1e-6:
                 return OrderPreview(
                     False,
-                    f"Insufficient cash: need {total_debit:,.2f}, available {acc['cash_balance']:,.2f}.",
+                    f"Insufficient cash/margin ({prod_u}): need {total_debit:,.2f}, available {acc['cash_balance']:,.2f}.",
                     t_clean,
                     side_u,
                     q,
@@ -261,7 +277,7 @@ class PaperBrokerSimulator:
                     -total_debit,
                     breakeven,
                 )
-            return OrderPreview(True, "Ready to BUY", t_clean, side_u, q, p, notional, fees, -total_debit, breakeven)
+            return OrderPreview(True, f"Ready to BUY ({prof.display_name} · {prod_u})", t_clean, side_u, q, p, notional, fees, -(notional + fees["total_fee"]), breakeven)
 
         # SELL validation (enforce cash delivery long-only when shorting not held)
         with self._connect() as conn:
@@ -317,6 +333,8 @@ class PaperBrokerSimulator:
         limit_price: Optional[float] = None,
         stop_price: Optional[float] = None,
         apply_slippage: bool = False,
+        broker_id: str = "simulated",
+        product_type: str = "CNC",
     ) -> Tuple[bool, str]:
         """Execute a validated virtual order with exact broker fees & realized P&L accounting."""
         prev = self.preview_order(
@@ -329,6 +347,8 @@ class PaperBrokerSimulator:
             limit_price=limit_price,
             stop_price=stop_price,
             apply_slippage=apply_slippage,
+            broker_id=broker_id,
+            product_type=product_type,
         )
         if not prev.valid:
             return False, prev.reason

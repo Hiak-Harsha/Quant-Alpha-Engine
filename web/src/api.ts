@@ -15,7 +15,8 @@ const CACHE_TTL_MS = 15_000;
 
 async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
   const isGet = !init || !init.method || init.method.toUpperCase() === "GET";
-  if (isGet) {
+  const bypassCache = url.includes("refresh=true");
+  if (isGet && !bypassCache) {
     const hit = _RESP_CACHE.get(url);
     if (hit && Date.now() - hit.ts < CACHE_TTL_MS) {
       return hit.data as T;
@@ -104,11 +105,25 @@ export const api = {
     limit_price?: number,
     stop_price?: number,
     apply_slippage = false,
+    broker_id = "zerodha",
+    product_type = "CNC",
   ) =>
     reqJson<OrderPreviewResponse>("/api/paper/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ account_id, ticker, side, qty, price, order_type, limit_price, stop_price, apply_slippage }),
+      body: JSON.stringify({
+        account_id,
+        ticker,
+        side,
+        qty,
+        price,
+        order_type,
+        limit_price,
+        stop_price,
+        apply_slippage,
+        broker_id,
+        product_type,
+      }),
     }),
   executeOrder: (payload: {
     account_id: string;
@@ -125,12 +140,29 @@ export const api = {
     limit_price?: number;
     stop_price?: number;
     apply_slippage?: boolean;
+    broker_id?: string;
+    product_type?: string;
+    route_to_broker?: boolean;
   }) =>
     reqJson<{ ok: boolean; message: string }>("/api/paper/order", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  getPaperBrokers: () =>
+    reqJson<{
+      brokers: Array<{
+        broker_id: string;
+        display_name: string;
+        markets: string[];
+        currency: string;
+        mis_leverage: number;
+        sandbox_configured: boolean;
+        mode: string;
+        env_keys: string[];
+        notes: string;
+      }>;
+    }>("/api/v1/paper/brokers"),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,

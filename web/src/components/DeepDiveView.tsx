@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../api";
+import { getChartPalette, useIsDarkTheme } from "../theme";
 import { CandlestickChart } from "./CandlestickChart";
 import type { AssetDetailResponse } from "../types";
 
@@ -29,7 +30,7 @@ function renderFormattedText(text: string) {
   return parts.map((p, idx) => {
     if (p.startsWith("**") && p.endsWith("**")) {
       return (
-        <strong key={idx} style={{ color: "#f8fafc" }}>
+        <strong key={idx} style={{ color: "var(--text-strong)" }}>
           {p.slice(2, -2)}
         </strong>
       );
@@ -39,10 +40,11 @@ function renderFormattedText(text: string) {
         <code
           key={idx}
           style={{
-            background: "#0f172a",
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
             padding: "1px 5px",
             borderRadius: "4px",
-            color: "#38bdf8",
+            color: "var(--gold)",
             fontSize: "0.8rem",
           }}
         >
@@ -62,6 +64,8 @@ export function DeepDiveView({
   onChangeTicker,
   onSendToPaper,
 }: Props) {
+  const isDark = useIsDarkTheme();
+  const pal = getChartPalette(isDark);
   const [customInput, setCustomInput] = useState("");
   const [capital, setCapital] = useState(100000);
   const [detail, setDetail] = useState<AssetDetailResponse | null>(null);
@@ -166,9 +170,9 @@ export function DeepDiveView({
 
       {detail && (
         <>
-          <div style={{ fontSize: "0.82rem", color: "#94a3b8", marginBottom: "0.7rem" }}>
-            Closed Bar Used: <strong style={{ color: "#f8fafc" }}>{detail.report.as_of_timestamp}</strong> | Horizon:{" "}
-            <strong style={{ color: "#f8fafc" }}>{detail.report.horizon_display}</strong> | Gate Check:{" "}
+          <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: "0.7rem" }}>
+            Closed Bar Used: <strong style={{ color: "var(--text-strong)" }}>{detail.report.as_of_timestamp}</strong> | Horizon:{" "}
+            <strong style={{ color: "var(--text-strong)" }}>{detail.report.horizon_display}</strong> | Gate Check:{" "}
             <span className="warn">{detail.report.gate_reason}</span>
           </div>
 
@@ -185,13 +189,14 @@ export function DeepDiveView({
               <div className={`metric-value num ${detail.report.composite_expected_ret_pct >= 0 ? "up" : "dn"}`}>
                 {cur}
                 {(detail.report.last_close * (1 + detail.report.composite_expected_ret_pct / 100)).toLocaleString(undefined, {
-                  maximumFractionDigits: 2,
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 4,
                 })}
               </div>
               <div className="metric-sub muted">
                 {detail.report.composite_expected_ret_pct >= 0 ? "+" : ""}
                 {detail.report.composite_expected_ret_pct.toFixed(2)}% vs Prev {cur}
-                {detail.report.last_close.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                {detail.report.last_close.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
               </div>
             </div>
             <div className="metric-card">
@@ -220,7 +225,7 @@ export function DeepDiveView({
           <div className="panel">
             <div className="panel-head">
               <h3 className="panel-title" style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                <HelpCircle size={17} color="#38bdf8" /> Why This Signal? (Objective Evidence &amp; Risk Justification)
+                <HelpCircle size={17} color="var(--gold)" /> Why This Signal? (Objective Evidence &amp; Risk Justification)
               </h3>
             </div>
             <div className="why-grid">
@@ -249,7 +254,7 @@ export function DeepDiveView({
             <div className="panel">
               <div className="panel-head">
                 <h3 className="panel-title" style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                  <Calculator size={17} color="#38bdf8" /> What-If Position Risk &amp; Return Calculator
+                  <Calculator size={17} color="var(--gold)" /> What-If Position Risk &amp; Return Calculator
                 </h3>
                 <div className="controls">
                   <span className="muted" style={{ fontSize: "0.78rem" }}>Capital ({cur}):</span>
@@ -315,14 +320,14 @@ export function DeepDiveView({
               <div style={{ width: "100%", height: "230px", marginBottom: "0.6rem" }}>
                 <ResponsiveContainer>
                   <BarChart data={detail.report.model_breakdown}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis dataKey="model" tick={{ fill: "#94a3b8", fontSize: 10 }} />
-                    <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                    <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: 8 }} />
-                    <ReferenceLine y={0} stroke="#475569" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                    <XAxis dataKey="model" tick={{ fill: pal.tick, fontSize: 10 }} />
+                    <YAxis tick={{ fill: pal.tick, fontSize: 11 }} />
+                    <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                    <ReferenceLine y={0} stroke={pal.refLine} />
                     <Bar dataKey="expected_ret_pct" name="Expected Move %">
                       {detail.report.model_breakdown.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.expected_ret_pct >= 0 ? "#10b981" : "#f43f5e"} />
+                        <Cell key={idx} fill={entry.expected_ret_pct >= 0 ? pal.green : pal.red} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -370,14 +375,14 @@ export function DeepDiveView({
                   <div style={{ width: "100%", height: "230px", marginBottom: "0.6rem" }}>
                     <ResponsiveContainer>
                       <BarChart data={[...detail.drivers].reverse()} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                        <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                        <YAxis type="category" dataKey="label" width={165} tick={{ fill: "#cbd5e1", fontSize: 10 }} />
-                        <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: 8 }} />
-                        <ReferenceLine x={0} stroke="#475569" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                        <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
+                        <YAxis type="category" dataKey="label" width={165} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
+                        <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                        <ReferenceLine x={0} stroke={pal.refLine} />
                         <Bar dataKey="shap_impact" name="SHAP Impact">
                           {[...detail.drivers].reverse().map((d, idx) => (
-                            <Cell key={idx} fill={d.shap_impact >= 0 ? "#10b981" : "#f43f5e"} />
+                            <Cell key={idx} fill={d.shap_impact >= 0 ? pal.green : pal.red} />
                           ))}
                         </Bar>
                       </BarChart>

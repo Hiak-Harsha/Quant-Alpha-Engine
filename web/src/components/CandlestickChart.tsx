@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { CandlestickSeries, ColorType, HistogramSeries, createChart, type Time } from "lightweight-charts";
+import { getChartPalette, useIsDarkTheme } from "../theme";
 
 interface BarPoint {
   date: string;
@@ -18,17 +19,18 @@ interface Props {
 
 export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const isDark = useIsDarkTheme();
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || data.length === 0) return;
 
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const gridColor = isDark ? "rgba(38, 43, 54, 0.55)" : "rgba(220, 217, 208, 0.7)";
-    const axisBorder = isDark ? "#262b36" : "#dcd9d0";
-    const textColor = isDark ? "#8c95a6" : "#5f5d57";
-    const upHex = isDark ? "#089981" : "#1b6e42";
-    const dnHex = isDark ? "#f23645" : "#b91c1c";
+    const pal = getChartPalette(isDark);
+    const gridColor = pal.grid;
+    const axisBorder = pal.axis;
+    const textColor = pal.tick;
+    const upHex = pal.green;
+    const dnHex = pal.red;
 
     const chart = createChart(el, {
       width: el.clientWidth,
@@ -75,7 +77,7 @@ export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
       vols.push({
         time: tKey as Time,
         value: d.volume ?? 0,
-        color: d.close >= o ? "rgba(16, 185, 129, 0.25)" : "rgba(239, 68, 68, 0.25)",
+        color: d.close >= o ? pal.greenSoft : pal.redSoft,
       });
     }
 
@@ -85,7 +87,7 @@ export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
     if (takeProfit && takeProfit > 0) {
       candleSeries.createPriceLine({
         price: takeProfit,
-        color: "#10b981",
+        color: upHex,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -95,7 +97,7 @@ export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
     if (stopLoss && stopLoss > 0) {
       candleSeries.createPriceLine({
         price: stopLoss,
-        color: "#ef4444",
+        color: dnHex,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -116,7 +118,7 @@ export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
       ro.disconnect();
       chart.remove();
     };
-  }, [data, stopLoss, takeProfit]);
+  }, [data, stopLoss, takeProfit, isDark]);
 
   return <div ref={containerRef} style={{ width: "100%", height: "290px" }} />;
 }

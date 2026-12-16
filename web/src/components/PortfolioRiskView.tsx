@@ -30,9 +30,9 @@ export function PortfolioRiskView({ horizon, universe }: Props) {
   }, [horizon, universe]);
 
   const corrColor = (v: number) => {
-    if (v >= 0.7) return "rgba(16, 185, 129, 0.28)";
+    if (v >= 0.7) return "rgba(16, 185, 129, 0.26)";
     if (v >= 0.3) return "rgba(16, 185, 129, 0.12)";
-    if (v <= -0.3) return "rgba(239, 68, 68, 0.22)";
+    if (v <= -0.3) return "rgba(244, 63, 94, 0.22)";
     return "transparent";
   };
 

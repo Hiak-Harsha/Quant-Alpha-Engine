@@ -8,23 +8,29 @@ import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier, LGBMRegressor
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
-from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
+from sklearn.ensemble import (
+    ExtraTreesClassifier,
+    ExtraTreesRegressor,
+    HistGradientBoostingClassifier,
+    HistGradientBoostingRegressor,
+)
 from sklearn.impute import SimpleImputer
 from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.linear_model import ElasticNet, LogisticRegression
 from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, RobustScaler
 from xgboost import XGBClassifier, XGBRegressor
 
 MODEL_DISPLAY_NAMES: Dict[str, str] = {
-    "linear_ridge": "Ridge / Logistic Baseline",
+    "linear_ridge": "ElasticNet / Logistic Baseline",
     "lightgbm": "LightGBM (Leaf-wise GBDT)",
     "xgboost": "XGBoost (Depth-wise GBDT)",
+    "hist_gbdt": "HistGBDT (Regularized Binned)",
     "extra_trees": "ExtraTrees Ensemble",
     "neural_mlp": "Regularized Neural MLP",
     "classical_quant": "Classical Multi-Signal Quant",
-    "cs_alpha": "Cross-Sectional Factor Alpha",
+    "cs_alpha": "Cross-Sectional & HFT Flow Alpha",
 }
 
 
@@ -95,9 +101,11 @@ def build_model_pair(
     p = dict(params or {})
 
     if model_name == "linear_ridge":
-        alpha = float(p.get("alpha", 25.0))
-        c_val = float(p.get("C", 0.2))
-        reg = _make_winsorized_scaler_pipeline(Ridge(alpha=alpha, random_state=random_state))
+        alpha = float(p.get("alpha", 0.08))
+        c_val = float(p.get("C", 0.12))
+        reg = _make_winsorized_scaler_pipeline(
+            ElasticNet(alpha=alpha, l1_ratio=0.35, max_iter=1000, random_state=random_state)
+        )
         clf = _make_winsorized_scaler_pipeline(
             LogisticRegression(C=c_val, max_iter=500, random_state=random_state)
         )
@@ -140,13 +148,13 @@ def build_model_pair(
     if model_name == "xgboost":
         xgb_params = {
             "n_estimators": int(p.get("n_estimators", 220)),
-            "learning_rate": float(p.get("learning_rate", 0.03)),
+            "learning_rate": float(p.get("learning_rate", 0.025)),
             "max_depth": int(p.get("max_depth", 4)),
-            "min_child_weight": float(p.get("min_child_weight", 20.0)),
-            "subsample": float(p.get("subsample", 0.8)),
-            "colsample_bytree": float(p.get("colsample_bytree", 0.7)),
-            "reg_alpha": float(p.get("reg_alpha", 1.0)),
-            "reg_lambda": float(p.get("reg_lambda", 5.0)),
+            "min_child_weight": float(p.get("min_child_weight", 30.0)),
+            "subsample": float(p.get("subsample", 0.75)),
+            "colsample_bytree": float(p.get("colsample_bytree", 0.65)),
+            "reg_alpha": float(p.get("reg_alpha", 1.5)),
+            "reg_lambda": float(p.get("reg_lambda", 8.0)),
             "random_state": random_state,
             "n_jobs": -1,
             "verbosity": 0,
@@ -154,6 +162,24 @@ def build_model_pair(
         return (
             XGBRegressor(**xgb_params, objective="reg:squarederror"),
             XGBClassifier(**xgb_params, eval_metric="logloss"),
+        )
+
+    if model_name == "hist_gbdt":
+        hgb_params = {
+            "max_iter": int(p.get("n_estimators", 220)),
+            "learning_rate": float(p.get("learning_rate", 0.03)),
+            "max_leaf_nodes": int(p.get("num_leaves", 23)),
+            "max_depth": int(p.get("max_depth", 5)),
+            "min_samples_leaf": int(p.get("min_samples_leaf", 50)),
+            "l2_regularization": float(p.get("reg_lambda", 10.0)),
+            "early_stopping": True,
+            "validation_fraction": 0.1,
+            "n_iter_no_change": 15,
+            "random_state": random_state,
+        }
+        return (
+            HistGradientBoostingRegressor(**hgb_params),
+            HistGradientBoostingClassifier(**hgb_params),
         )
 
     if model_name == "extra_trees":
@@ -223,11 +249,13 @@ class CrossSectionalFactorRegressor(BaseEstimator, RegressorMixin):
         mom21 = (X.get("cs_rank_ret21", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy() - 0.5) * 2.0
         rev1 = (0.5 - X.get("cs_rank_ret1", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy()) * 2.0
         low_vol = (0.5 - X.get("cs_rank_rv21", pd.Series(0.5, index=X.index)).fillna(0.5).to_numpy()) * 2.0
+        ofi_flow = np.clip(X.get("ofi_clv_vol_5", pd.Series(0.0, index=X.index)).fillna(0.0).to_numpy(), -1.0, 1.0)
+        vwap_mr = -np.clip(X.get("vwap_dev_20", pd.Series(0.0, index=X.index)).fillna(0.0).to_numpy() * 10.0, -1.0, 1.0)
         bull_p = X.get("prob_regime_bull", pd.Series(0.33, index=X.index)).fillna(0.33).to_numpy()
         crisis_p = X.get("prob_regime_crisis", pd.Series(0.33, index=X.index)).fillna(0.33).to_numpy()
 
         regime_mult = np.clip(1.0 + 0.25 * bull_p - 0.50 * crisis_p, 0.40, 1.25)
-        raw = (0.35 * idio + 0.25 * mom21 + 0.20 * rev1 + 0.20 * low_vol) * regime_mult
+        raw = (0.30 * idio + 0.22 * mom21 + 0.16 * rev1 + 0.16 * low_vol + 0.10 * ofi_flow + 0.06 * vwap_mr) * regime_mult
         return np.clip(raw, -1.5, 1.5)
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:

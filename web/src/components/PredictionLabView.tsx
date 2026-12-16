@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
+import { getChartPalette, useIsDarkTheme } from "../theme";
 
 interface Props {
   horizon: string;
 }
 
 export function PredictionLabView({ horizon }: Props) {
+  const isDark = useIsDarkTheme();
+  const pal = getChartPalette(isDark);
   const [oofRows, setOofRows] = useState<Array<Record<string, string | number>>>([]);
   const [holdoutRows, setHoldoutRows] = useState<Array<Record<string, string | number>>>([]);
   const [calCurve, setCalCurve] = useState<
@@ -97,13 +100,13 @@ export function PredictionLabView({ horizon }: Props) {
               <div style={{ width: "100%", height: 280 }}>
                 <ResponsiveContainer>
                   <LineChart data={calCurve}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                    <XAxis dataKey="bin" stroke="var(--muted)" />
-                    <YAxis stroke="var(--muted)" domain={[0, 100]} unit="%" />
-                    <Tooltip />
+                    <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                    <XAxis dataKey="bin" stroke={pal.tick} />
+                    <YAxis stroke={pal.tick} domain={[0, 100]} unit="%" />
+                    <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
                     <Legend />
-                    <Line type="monotone" dataKey="mean_pred_prob" name="Predicted Prob %" stroke="#0ea5e9" strokeWidth={2} />
-                    <Line type="monotone" dataKey="actual_freq" name="Actual Up Freq %" stroke="#10b981" strokeWidth={2} />
+                    <Line type="monotone" dataKey="mean_pred_prob" name="Predicted Prob %" stroke={pal.accent} strokeWidth={2} />
+                    <Line type="monotone" dataKey="actual_freq" name="Actual Up Freq %" stroke={pal.green} strokeWidth={2} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

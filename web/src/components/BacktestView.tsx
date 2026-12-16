@@ -12,15 +12,16 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../api";
+import { getChartPalette, useIsDarkTheme } from "../theme";
 import type { BacktestResponse } from "../types";
 
 interface Props {
   horizon: string;
 }
 
-const LINE_COLORS = ["#38bdf8", "#10b981", "#f59e0b", "#a78bfa", "#f43f5e", "#34d399", "#fb923c", "#94a3b8", "#e879f9"];
-
 export function BacktestView({ horizon }: Props) {
+  const isDark = useIsDarkTheme();
+  const pal = getChartPalette(isDark);
   const [data, setData] = useState<BacktestResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,13 +125,13 @@ export function BacktestView({ horizon }: Props) {
           <div style={{ width: "100%", height: "300px" }}>
             <ResponsiveContainer>
               <LineChart data={data.equity_curves}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="date" tick={{ fill: "#94a3b8", fontSize: 11 }} minTickGap={30} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: 8 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                <XAxis dataKey="date" tick={{ fill: pal.tick, fontSize: 11 }} minTickGap={30} />
+                <YAxis tick={{ fill: pal.tick, fontSize: 11 }} />
+                <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 {eqKeys.slice(0, 6).map((k, idx) => (
-                  <Line key={k} type="monotone" dataKey={k} stroke={LINE_COLORS[idx % LINE_COLORS.length]} dot={false} strokeWidth={2} />
+                  <Line key={k} type="monotone" dataKey={k} stroke={pal.series[idx % pal.series.length]} dot={false} strokeWidth={2} />
                 ))}
               </LineChart>
             </ResponsiveContainer>
@@ -144,11 +145,11 @@ export function BacktestView({ horizon }: Props) {
           <div style={{ width: "100%", height: "300px" }}>
             <ResponsiveContainer>
               <BarChart data={[...data.global_shap].reverse()} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                <YAxis type="category" dataKey="label" width={175} tick={{ fill: "#cbd5e1", fontSize: 10 }} />
-                <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: 8 }} />
-                <Bar dataKey="mean_abs_shap" fill="#38bdf8" name="Mean |SHAP|" />
+                <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
+                <YAxis type="category" dataKey="label" width={175} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
+                <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                <Bar dataKey="mean_abs_shap" fill={pal.accent} name="Mean |SHAP|" />
               </BarChart>
             </ResponsiveContainer>
           </div>

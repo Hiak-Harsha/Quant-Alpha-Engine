@@ -27,6 +27,7 @@ DEFAULT_MODELS: Tuple[str, ...] = (
     "linear_ridge",
     "lightgbm",
     "xgboost",
+    "hist_gbdt",
     "extra_trees",
     "neural_mlp",
     "classical_quant",

@@ -9,6 +9,12 @@ interface Props {
   onQuickTrade: (ticker: string) => void;
 }
 
+function formatExactPrice(v: unknown): string {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+
 function verdictBadge(rawVerdict: string) {
   const v = rawVerdict.toUpperCase();
   if (v.includes("BULLISH")) return "badge badge-bull";
@@ -87,10 +93,10 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
       {/* Research / PassGate Status Banner */}
       <div className={gate_info.passed ? "banner-ok" : "banner-warn"}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 700, marginBottom: "0.25rem" }}>
-          {gate_info.passed ? <CheckCircle2 size={18} color="#10b981" /> : <AlertTriangle size={18} color="#f59e0b" />}
+          {gate_info.passed ? <CheckCircle2 size={18} color="var(--green)" /> : <AlertTriangle size={18} color="var(--amber)" />}
           <span>{gate_info.headline}</span>
         </div>
-        <div style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+        <div style={{ fontSize: "0.84rem", color: "var(--text)" }}>
           {gate_info.detail}.{" "}
           {!gate_info.passed &&
             "Click any row below to inspect full WHY justification or log into the Paper Trading Simulator."}
@@ -131,7 +137,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
         <div className="panel">
           <div className="panel-head">
             <h3 className="panel-title" style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              <TrendingUp size={17} color="#10b981" /> Potential Profit Candidates (Raw Upside)
+              <TrendingUp size={17} color="var(--green)" /> Potential Profit Candidates (Raw Upside)
             </h3>
             <span className="badge badge-bull">Click stock for WHY</span>
           </div>
@@ -152,9 +158,9 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
               <tbody>
                 {gainers.map((r) => (
                   <tr className="clickable" key={r.Ticker} onClick={() => onSelectTicker(r.Ticker)}>
-                    <td style={{ fontWeight: 700, color: "#f8fafc" }}>{r.Ticker}</td>
+                    <td style={{ fontWeight: 700, color: "var(--text-strong)" }}>{r.Ticker}</td>
                     <td className="num muted">{r["Bar Date"]}</td>
-                    <td className="num">{Number(r["Last Close"]).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                    <td className="num">{formatExactPrice(r["Last Close"])}</td>
                     <td>
                       <span className={verdictBadge(r["Model View"])}>{r["Model View"]}</span>
                     </td>
@@ -162,7 +168,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                       +{Number(r["Est. Move %"]).toFixed(2)}%
                     </td>
                     <td className="num up" style={{ fontWeight: 700 }}>
-                      {Number(r["Est. Target"] ?? r["Last Close"]).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                      {formatExactPrice(r["Est. Target"] ?? r["Last Close"])}
                     </td>
                     <td className="num">{Number(r["Up Prob %"]).toFixed(1)}%</td>
                     <td className="num">{Number(r["Model Agree %"]).toFixed(0)}%</td>
@@ -176,7 +182,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
         <div className="panel">
           <div className="panel-head">
             <h3 className="panel-title" style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              <TrendingDown size={17} color="#f43f5e" /> Potential Loss / Risk Candidates
+              <TrendingDown size={17} color="var(--red)" /> Potential Loss / Risk Candidates
             </h3>
             <span className="badge badge-gate">Cash Long-Only Guard</span>
           </div>
@@ -204,18 +210,18 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                 ) : (
                   decliners.map((r) => (
                     <tr className="clickable" key={r.Ticker} onClick={() => onSelectTicker(r.Ticker)}>
-                      <td style={{ fontWeight: 700, color: "#f8fafc" }}>{r.Ticker}</td>
+                      <td style={{ fontWeight: 700, color: "var(--text-strong)" }}>{r.Ticker}</td>
                       <td className="num muted">{r["Bar Date"]}</td>
-                      <td className="num">{Number(r["Last Close"]).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                      <td className="num">{formatExactPrice(r["Last Close"])}</td>
                       <td className="num dn" style={{ fontWeight: 700 }}>
                         {Number(r["Est. Move %"]).toFixed(2)}%
                       </td>
                       <td className="num dn" style={{ fontWeight: 700 }}>
-                        {Number(r["Est. Target"] ?? r["Last Close"]).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                        {formatExactPrice(r["Est. Target"] ?? r["Last Close"])}
                       </td>
                       <td className="num muted">{r["Expected Range"]}</td>
                       <td className="num">{Number(r["Up Prob %"]).toFixed(1)}%</td>
-                      <td style={{ fontSize: "0.76rem", color: "#fbbf24" }}>{r["Execution Note"]}</td>
+                      <td style={{ fontSize: "0.76rem", color: "var(--amber)" }}>{r["Execution Note"]}</td>
                     </tr>
                   ))
                 )}
@@ -256,7 +262,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                   <tr className="clickable" key={m.Ticker} onClick={() => onSelectTicker(m.Ticker)}>
                     <td style={{ fontWeight: 700 }}>{m.Ticker}</td>
                     <td className="num muted">{m["Bar Date"]}</td>
-                    <td className="num">{Number(m["Last Close"]).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                    <td className="num">{formatExactPrice(m["Last Close"])}</td>
                     <td className={`num ${m["1-Bar Chg %"] >= 0 ? "up" : "dn"}`}>
                       {m["1-Bar Chg %"] >= 0 ? "+" : ""}
                       {Number(m["1-Bar Chg %"]).toFixed(2)}%
@@ -269,12 +275,12 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                       {Number(m["Est. Move %"]).toFixed(2)}%
                     </td>
                     <td className={`num ${m["Est. Move %"] >= 0 ? "up" : "dn"}`} style={{ fontWeight: 700 }}>
-                      {Number(m["Est. Target"] ?? m["Last Close"]).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                      {formatExactPrice(m["Est. Target"] ?? m["Last Close"])}
                     </td>
                     <td className="num muted">{m["Pred. Range Price"] || m["Expected Range"]}</td>
                     <td className="num">{Number(m["Up Prob %"]).toFixed(1)}%</td>
                     <td className="num">{Number(m["Ann Vol %"]).toFixed(1)}%</td>
-                    <td style={{ fontSize: "0.76rem", color: "#fbbf24" }}>{m["Execution Note"]}</td>
+                    <td style={{ fontSize: "0.76rem", color: "var(--amber)" }}>{m["Execution Note"]}</td>
                   </tr>
                 ))}
               </tbody>
@@ -289,7 +295,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
           <h3 className="panel-title">Full Interactive Market Screener ({filteredRows.length} Assets)</h3>
           <div className="controls">
             <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-              <Search size={14} style={{ position: "absolute", left: "9px", color: "#94a3b8" }} />
+              <Search size={14} style={{ position: "absolute", left: "9px", color: "var(--muted)" }} />
               <input
                 style={{ paddingLeft: "1.8rem", width: "170px" }}
                 placeholder="Search symbol..."
@@ -336,14 +342,14 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
               {filteredRows.map((r) => (
                 <tr key={r.ticker}>
                   <td
-                    style={{ fontWeight: 700, color: "#38bdf8", cursor: "pointer" }}
+                    style={{ fontWeight: 700, color: "var(--gold)", cursor: "pointer" }}
                     onClick={() => onSelectTicker(r.ticker)}
                   >
                     {r.ticker}
                   </td>
                   <td className="muted">{r.market}</td>
                   <td className="num muted">{r.as_of}</td>
-                  <td className="num">{Number(r.close).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                  <td className="num">{formatExactPrice(r.close)}</td>
                   <td className={`num ${r.chg_1_pct >= 0 ? "up" : "dn"}`}>
                     {r.chg_1_pct >= 0 ? "+" : ""}
                     {r.chg_1_pct.toFixed(2)}%
@@ -356,7 +362,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                     {r.composite_ret_pct.toFixed(2)}%
                   </td>
                   <td className={`num ${r.composite_ret_pct >= 0 ? "up" : "dn"}`} style={{ fontWeight: 700 }}>
-                    {(r.close * (1 + r.composite_ret_pct / 100)).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    {formatExactPrice(r.close * (1 + r.composite_ret_pct / 100))}
                   </td>
                   <td className="num">{r.prob_up_pct.toFixed(1)}%</td>
                   <td className="num">{r.consensus_pct.toFixed(0)}%</td>

@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../api";
+import { getChartPalette, useIsDarkTheme } from "../theme";
 import type {
   CorrelationResponse,
   OrderPreviewResponse,
@@ -28,6 +29,8 @@ interface Props {
 }
 
 export function PaperDeskView({ horizon, universe, availableTickers, scanRows, initialTicker }: Props) {
+  const isDark = useIsDarkTheme();
+  const pal = getChartPalette(isDark);
   const [accounts, setAccounts] = useState<PaperAccount[]>([]);
   const [accountId, setAccountId] = useState("default_student");
   const [newOwner, setNewOwner] = useState("");
@@ -38,7 +41,22 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   const [ordTicker, setOrdTicker] = useState(initialTicker);
   const [ordSide, setOrdSide] = useState<"BUY" | "SELL">("BUY");
-  const [ordType, setOrdType] = useState<"MARKET" | "LIMIT" | "STOP">("MARKET");
+  const [ordType, setOrdType] = useState<"MARKET" | "LIMIT" | "STOP" | "BRACKET">("MARKET");
+  const [brokerId, setBrokerId] = useState<string>("zerodha");
+  const [productType, setProductType] = useState<"CNC" | "MIS">("CNC");
+  const [routeToBroker, setRouteToBroker] = useState<boolean>(false);
+  const [brokers, setBrokers] = useState<
+    Array<{
+      broker_id: string;
+      display_name: string;
+      markets: string[];
+      currency: string;
+      mis_leverage: number;
+      sandbox_configured: boolean;
+      mode: string;
+      notes: string;
+    }>
+  >([]);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
   const [applySlippage, setApplySlippage] = useState<boolean>(true);
@@ -68,14 +86,16 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   const reloadDesk = async (acc = accountId) => {
     try {
-      const [accRes, portRes, corrRes] = await Promise.all([
+      const [accRes, portRes, corrRes, brokRes] = await Promise.all([
         api.listAccounts(),
         api.getPortfolio(acc, horizon, universe),
         api.getCorrelation(),
+        api.getPaperBrokers(),
       ]);
       setAccounts(accRes.accounts);
       setPortfolio(portRes);
       setCorr(corrRes);
+      setBrokers(brokRes.brokers ?? []);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "Failed loading paper desk");
     }
@@ -98,11 +118,13 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
           ordType === "LIMIT" && ordLimit > 0 ? ordLimit : undefined,
           ordType === "STOP" && ordStop > 0 ? ordStop : undefined,
           applySlippage,
+          brokerId,
+          productType,
         )
         .then(setPreview)
         .catch(() => setPreview(null));
     }
-  }, [accountId, ordTicker, ordSide, ordQty, ordPrice, ordType, ordLimit, ordStop, applySlippage, portfolio?.cash_balance]);
+  }, [accountId, ordTicker, ordSide, ordQty, ordPrice, ordType, ordLimit, ordStop, applySlippage, brokerId, productType, portfolio?.cash_balance]);
 
   const handleCreateOrReset = async () => {
     setErrMsg(null);
@@ -141,6 +163,9 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         limit_price: ordType === "LIMIT" && ordLimit > 0 ? ordLimit : undefined,
         stop_price: ordType === "STOP" && ordStop > 0 ? ordStop : undefined,
         apply_slippage: applySlippage,
+        broker_id: brokerId,
+        product_type: productType,
+        route_to_broker: routeToBroker,
       });
       setStatusMsg(res.message);
       await reloadDesk(accountId);
@@ -183,7 +208,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
       {/* Account & Tester Switcher */}
       <div className="panel" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
         <div className="controls">
-          <Wallet size={17} color="#38bdf8" />
+          <Wallet size={17} color="var(--gold)" />
           <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             {accounts.map((a) => (
               <option key={a.account_id} value={a.account_id}>
@@ -216,12 +241,12 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
       {statusMsg && (
         <div className="banner-ok" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <CheckCircle2 size={17} color="#10b981" /> {statusMsg}
+          <CheckCircle2 size={17} color="var(--green)" /> {statusMsg}
         </div>
       )}
       {errMsg && (
         <div className="banner-warn" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <ShieldAlert size={17} color="#f59e0b" /> {errMsg}
+          <ShieldAlert size={17} color="var(--amber)" /> {errMsg}
         </div>
       )}
 
@@ -272,12 +297,34 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         {/* Left: Real-World Order Ticket */}
         <div className="panel">
           <div className="panel-head">
-            <h3 className="panel-title">Simulated Order Ticket ({ccy === "$" ? "US Fees" : "Indian Delivery Fees"})</h3>
+            <h3 className="panel-title">Simulated Order Ticket ({brokers.find((b) => b.broker_id === brokerId)?.display_name ?? (ccy === "$" ? "US Fees" : "Indian Delivery Fees")})</h3>
             <div className="controls">
-              <select value={ordType} onChange={(e) => setOrdType(e.target.value as "MARKET" | "LIMIT" | "STOP")}>
+              <select aria-label="Broker" value={brokerId} onChange={(e) => setBrokerId(e.target.value)}>
+                {(brokers.length > 0
+                  ? brokers
+                  : [
+                      { broker_id: "zerodha", display_name: "Zerodha Kite (India)" },
+                      { broker_id: "upstox", display_name: "Upstox (India)" },
+                      { broker_id: "angelone", display_name: "Angel One (India)" },
+                      { broker_id: "alpaca", display_name: "Alpaca (US Paper)" },
+                      { broker_id: "ibkr", display_name: "Interactive Brokers" },
+                      { broker_id: "simulated", display_name: "Quant Alpha Simulator" },
+                    ]
+                ).map((b) => (
+                  <option key={b.broker_id} value={b.broker_id}>
+                    {b.display_name}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Product Type" value={productType} onChange={(e) => setProductType(e.target.value as "CNC" | "MIS")}>
+                <option value="CNC">CNC (Delivery)</option>
+                <option value="MIS">MIS (Intraday)</option>
+              </select>
+              <select value={ordType} onChange={(e) => setOrdType(e.target.value as "MARKET" | "LIMIT" | "STOP" | "BRACKET")}>
                 <option value="MARKET">MARKET</option>
                 <option value="LIMIT">LIMIT</option>
                 <option value="STOP">STOP</option>
+                <option value="BRACKET">BRACKET (SL+TP)</option>
               </select>
               {ordType === "LIMIT" && (
                 <input
@@ -303,6 +350,14 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
                 <input type="checkbox" checked={applySlippage} onChange={(e) => setApplySlippage(e.target.checked)} />
                 Spread/Slippage
               </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.78rem" }} title="Route order to live/paper broker REST API when keys are set in .env">
+                <input
+                  type="checkbox"
+                  checked={routeToBroker}
+                  onChange={(e) => setRouteToBroker(e.target.checked)}
+                />
+                Broker API Route
+              </label>
             </div>
           </div>
           <div className="controls" style={{ marginBottom: "0.75rem" }}>
@@ -321,7 +376,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
             </button>
             <button
               className={`btn ${ordSide === "SELL" ? "btn-primary" : ""}`}
-              style={ordSide === "SELL" ? { background: "#e11d48", borderColor: "#f43f5e" } : undefined}
+              style={ordSide === "SELL" ? { background: "var(--red)", borderColor: "var(--red)", color: "#fbf4e1" } : undefined}
               onClick={() => setOrdSide("SELL")}
             >
               SELL
@@ -366,7 +421,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
                     {preview.fees.dp_charge.toFixed(2)}
                   </span>
                   <br />
-                  <strong style={{ color: "#38bdf8" }}>Min Breakeven Move (Buy+Sell): +{preview.breakeven_move_pct.toFixed(3)}%</strong>
+                  <strong style={{ color: "var(--gold)" }}>Min Breakeven Move (Buy+Sell): +{preview.breakeven_move_pct.toFixed(3)}%</strong>
                 </div>
               ) : (
                 <div style={{ fontSize: "0.84rem" }}>{preview.reason}</div>
@@ -492,13 +547,13 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
                 <div style={{ width: "100%", height: "260px" }}>
                   <ResponsiveContainer>
                     <ScatterChart>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis type="number" dataKey="composite_expected_ret_pct" name="Predicted %" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                      <YAxis type="number" dataKey="actual_asset_ret_pct" name="Actual %" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-                      <ReferenceLine x={0} stroke="#475569" />
-                      <ReferenceLine y={0} stroke="#475569" />
-                      <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: 8 }} />
-                      <Scatter name="Settled Predictions" data={corr.points} fill="#38bdf8" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                      <XAxis type="number" dataKey="composite_expected_ret_pct" name="Predicted %" tick={{ fill: pal.tick, fontSize: 11 }} />
+                      <YAxis type="number" dataKey="actual_asset_ret_pct" name="Actual %" tick={{ fill: pal.tick, fontSize: 11 }} />
+                      <ReferenceLine x={0} stroke={pal.refLine} />
+                      <ReferenceLine y={0} stroke={pal.refLine} />
+                      <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                      <Scatter name="Settled Predictions" data={corr.points} fill={pal.accent} />
                     </ScatterChart>
                   </ResponsiveContainer>
                 </div>

@@ -99,8 +99,9 @@ def compute_technical_features(df: pd.DataFrame, is_intraday: bool = False) -> p
     hl_span = (high - low).replace(0.0, np.nan)
     feat["close_location_val"] = ((close - low) / hl_span).fillna(0.5)
 
-    # Volume & liquidity shocks (handle indices with 0 volume gracefully)
+    # Volume, order-flow imbalance (OFI), & liquidity shocks (handle 0-volume indices gracefully)
     has_volume = (volume > 0).mean() > 0.2
+    clv_signed = (2.0 * close - high - low) / hl_span  # [-1, +1] close location value
     if has_volume:
         vol_ma20 = volume.rolling(20, min_periods=5).mean().replace(0.0, np.nan)
         vol_std20 = volume.rolling(20, min_periods=5).std().replace(0.0, np.nan)
@@ -109,25 +110,64 @@ def compute_technical_features(df: pd.DataFrame, is_intraday: bool = False) -> p
         dollar_vol = (close * volume).replace(0.0, np.nan)
         amihud = feat["ret_1"].abs() / (dollar_vol / 1e6)
         feat["amihud_illiq_20"] = np.log1p(amihud.rolling(20, min_periods=5).mean().clip(lower=0.0))
+        feat["kyle_lambda_20"] = (feat["ret_1"].abs() / np.log1p(dollar_vol.clip(lower=0.0))).rolling(20, min_periods=5).mean()
         obv_dir = np.sign(feat["ret_1"].fillna(0.0)) * volume
         obv = obv_dir.cumsum()
         feat["obv_zscore_20"] = (obv - obv.rolling(20).mean()) / obv.rolling(20).std().replace(0.0, np.nan)
+
+        # HFT-style Order Flow Imbalance (CLV-weighted volume flow) & causal VWAP deviation
+        ofi_raw = clv_signed.fillna(0.0) * volume
+        feat["ofi_clv_vol_5"] = ofi_raw.rolling(5, min_periods=2).sum() / volume.rolling(5, min_periods=2).sum().replace(0.0, np.nan)
+        feat["ofi_clv_vol_20"] = ofi_raw.rolling(20, min_periods=5).sum() / volume.rolling(20, min_periods=5).sum().replace(0.0, np.nan)
+        typical_p = (high + low + close) / 3.0
+        vwap_20 = (typical_p * volume).rolling(20, min_periods=5).sum() / volume.rolling(20, min_periods=5).sum().replace(0.0, np.nan)
+        feat["vwap_dev_20"] = (close / vwap_20.replace(0.0, np.nan)) - 1.0
     else:
         feat["vol_ratio_20"] = 1.0
         feat["vol_zscore_20"] = 0.0
         feat["amihud_illiq_20"] = 0.0
+        feat["kyle_lambda_20"] = 0.0
         feat["obv_zscore_20"] = 0.0
+        feat["ofi_clv_vol_5"] = clv_signed.rolling(5, min_periods=2).mean().fillna(0.0)
+        feat["ofi_clv_vol_20"] = clv_signed.rolling(20, min_periods=5).mean().fillna(0.0)
+        feat["vwap_dev_20"] = 0.0
 
-    # Statistical distribution & variance-ratio (trend vs mean reversion)
+    # Corwin-Schultz (2012) causal 2-bar high-low effective bid-ask spread proxy
+    h2 = pd.concat([high, high.shift(1)], axis=1).max(axis=1)
+    l2 = pd.concat([low, low.shift(1)], axis=1).min(axis=1)
+    beta_cs = (np.log(high / low.replace(0.0, np.nan)) ** 2) + (np.log(high.shift(1) / low.shift(1).replace(0.0, np.nan)) ** 2)
+    gamma_cs = np.log(h2 / l2.replace(0.0, np.nan)) ** 2
+    denom_cs = 3.0 - 2.0 * np.sqrt(2.0)
+    alpha_cs = ((np.sqrt(2.0 * beta_cs) - np.sqrt(beta_cs)) / denom_cs) - np.sqrt(gamma_cs / denom_cs)
+    alpha_cs = alpha_cs.clip(lower=0.0)
+    cs_spread = (2.0 * (np.exp(alpha_cs) - 1.0)) / (1.0 + np.exp(alpha_cs))
+    feat["corwin_schultz_spread_10"] = cs_spread.rolling(10, min_periods=3).mean().fillna(0.0)
+
+    # Statistical distribution, variance-ratio, Hurst proxy & jump-bipower ratio
     r1 = feat["ret_1"]
     var1 = r1.rolling(21, min_periods=10).var()
     var5 = feat["ret_5"].rolling(21, min_periods=10).var()
+    var10 = feat["ret_10"].rolling(21, min_periods=10).var()
     feat["variance_ratio_5"] = var5 / (5.0 * var1.replace(0.0, np.nan))
+    feat["variance_ratio_10"] = var10 / (10.0 * var1.replace(0.0, np.nan))
     feat["ret_autocorr_20"] = r1.rolling(20, min_periods=12).apply(
         lambda x: pd.Series(x).autocorr(lag=1), raw=False
     )
     feat["ret_skew_21"] = r1.rolling(21, min_periods=12).skew()
     feat["ret_kurt_21"] = r1.rolling(21, min_periods=12).kurt()
+
+    # Causal Hurst exponent proxy (R/S over 63-bar rolling window)
+    mean_r63 = r1.rolling(63, min_periods=25).mean()
+    dev_r63 = (r1 - mean_r63).fillna(0.0)
+    cum_dev_range = dev_r63.rolling(63, min_periods=25).max() - dev_r63.rolling(63, min_periods=25).min()
+    std_r63 = r1.rolling(63, min_periods=25).std().replace(0.0, np.nan)
+    rs_63 = (cum_dev_range / std_r63).clip(lower=1e-4)
+    feat["hurst_proxy_63"] = (np.log(rs_63) / np.log(63.0)).clip(0.0, 1.0)
+
+    # Realized variance vs bipower variation jump ratio (causal 21-bar)
+    rv_21 = (r1 ** 2).rolling(21, min_periods=10).sum()
+    bpv_21 = (np.pi / 2.0) * (r1.abs() * r1.shift(1).abs()).rolling(21, min_periods=10).sum()
+    feat["jump_bipower_ratio"] = ((rv_21 - bpv_21) / rv_21.replace(0.0, np.nan)).clip(-1.0, 1.0).fillna(0.0)
 
     # Distance from 52w / rolling 252-bar high & low
     roll_high = high.rolling(252, min_periods=30).max().replace(0.0, np.nan)
