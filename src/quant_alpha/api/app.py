@@ -131,7 +131,8 @@ class _RuntimeState:
 
         hcfg = HORIZON_CONFIGS[horizon]
         base_tickers = list(UNIVERSES.get(universe, UNIVERSES["india_market_gold_silver"]))
-        if key not in self.ohlcv_cache:
+        ohlcv_map = self.ohlcv_cache.get(key) if use_cache else None
+        if ohlcv_map is None:
             fetch_list = list(dict.fromkeys(base_tickers + GLOBAL_DRIVERS))
             ohlcv_map, _ = fetch_universe_ohlcv(
                 fetch_list,
@@ -142,18 +143,26 @@ class _RuntimeState:
             )
             self.ohlcv_cache[key] = ohlcv_map
 
-        if self.macro_df is None:
-            self.macro_df = load_all_macro_series(use_cache=use_cache)
-        if self.scored_news is None:
-            self.scored_news = score_news_dataframe(fetch_all_news(base_tickers[:35], use_cache=use_cache))
-        if self.trending_df is None:
-            self.trending_df = discover_trending_stocks(
-                news_df=self.scored_news,
+        macro_df = self.macro_df
+        if macro_df is None:
+            macro_df = load_all_macro_series(use_cache=use_cache)
+            self.macro_df = macro_df
+
+        scored_news = self.scored_news
+        if scored_news is None:
+            scored_news = score_news_dataframe(fetch_all_news(base_tickers[:35], use_cache=use_cache))
+            self.scored_news = scored_news
+
+        trending_df = self.trending_df
+        if trending_df is None:
+            trending_df = discover_trending_stocks(
+                news_df=scored_news,
                 candidate_tickers=base_tickers,
                 use_cache=use_cache,
                 india_focus=universe.startswith("india_"),
             )
-        return self.ohlcv_cache[key], self.macro_df, self.scored_news, self.trending_df
+            self.trending_df = trending_df
+        return ohlcv_map, macro_df, scored_news, trending_df
 
 
 def _nse_market_status() -> Dict[str, Any]:
