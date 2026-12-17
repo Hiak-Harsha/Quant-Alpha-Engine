@@ -1092,6 +1092,87 @@ def test_api_security_api_key_guard(monkeypatch) -> None:
     assert r_health.status_code == 200
 
 
+def test_brokers_profiles_mis_cnc_and_auto_sl_tp_triggers(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+    from quant_alpha.paper.brokers import compute_broker_order_fees, list_brokers_status
+    from quant_alpha.paper.simulator import PaperBrokerSimulator
+
+    brokers = list_brokers_status()
+    ids = {b["broker_id"] for b in brokers}
+    assert {"zerodha", "upstox", "angelone", "alpaca", "ibkr", "simulated"}.issubset(ids)
+
+    cnc_fee = compute_broker_order_fees("RELIANCE.NS", "SELL", 10, 25000.0, broker_id="zerodha", product_type="CNC")
+    mis_fee = compute_broker_order_fees("RELIANCE.NS", "SELL", 10, 25000.0, broker_id="zerodha", product_type="MIS")
+    assert cnc_fee["dp_charge"] > 0.0 and mis_fee["dp_charge"] == 0.0
+    assert mis_fee["brokerage"] <= 20.0
+
+    sim = PaperBrokerSimulator(db_path=tmp_path / "sim_triggers.db")
+    ok, _ = sim.execute_order(
+        "india_inr_desk",
+        "RELIANCE.NS",
+        "BUY",
+        10,
+        1000.0,
+        stop_loss=950.0,
+        take_profit=1100.0,
+        order_type="BRACKET",
+        broker_id="zerodha",
+        product_type="CNC",
+    )
+    assert ok
+    # Price hits take_profit -> auto-closes position
+    snap = sim.get_portfolio_snapshot("india_inr_desk", price_map={"RELIANCE.NS": 1105.0})
+    assert snap["positions_df"].empty
+    assert snap["realized_pnl"] > 0.0
+
+    client = TestClient(app)
+    r_brok = client.get("/api/v1/paper/brokers")
+    assert r_brok.status_code == 200
+    assert len(r_brok.json()["brokers"]) >= 6
+
+
+def test_hft_microstructure_features_and_hist_gbdt() -> None:
+    from quant_alpha.features.technical import compute_technical_features
+    from quant_alpha.models.zoo import build_model_pair
+
+    dates = pd.date_range("2025-01-01", periods=120, freq="B")
+    rng = np.random.default_rng(7)
+    close = 100.0 * np.cumprod(1.0 + rng.normal(0.0005, 0.015, size=120))
+    df = pd.DataFrame(
+        {
+            "Open": close * (1.0 + rng.normal(0, 0.003, size=120)),
+            "High": close * (1.0 + np.abs(rng.normal(0.005, 0.005, size=120))),
+            "Low": close * (1.0 - np.abs(rng.normal(0.005, 0.005, size=120))),
+            "Close": close,
+            "Volume": rng.integers(100_000, 1_000_000, size=120).astype(float),
+        },
+        index=dates,
+    )
+    feats = compute_technical_features(df)
+    for col in (
+        "ofi_clv_vol_5",
+        "ofi_clv_vol_20",
+        "kyle_lambda_20",
+        "corwin_schultz_spread_10",
+        "vwap_dev_20",
+        "hurst_proxy_63",
+        "jump_bipower_ratio",
+    ):
+        assert col in feats.columns
+        assert np.isfinite(feats[col].iloc[-1])
+
+    reg, clf = build_model_pair("hist_gbdt")
+    X = feats.fillna(0.0).iloc[30:]
+    y_reg = rng.normal(0, 1, size=len(X))
+    y_clf = (y_reg > 0).astype(int)
+    reg.fit(X, y_reg)
+    clf.fit(X, y_clf)
+    assert len(reg.predict(X)) == len(X)
+    assert clf.predict_proba(X).shape == (len(X), 2)
+
+
 
 
 

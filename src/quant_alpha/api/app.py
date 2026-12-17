@@ -29,6 +29,7 @@ from quant_alpha.config import (
     configure_logging,
     ensure_directories,
 )
+from quant_alpha.data.live_quotes import fetch_live_quotes
 from quant_alpha.data.macro_feed import load_all_macro_series
 from quant_alpha.data.market_feed import fetch_ohlcv, fetch_universe_ohlcv
 from quant_alpha.data.news_feed import fetch_all_news
@@ -279,10 +280,6 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Unknown universe '{universe}'.")
 
         bundle = state.get_bundle(horizon)
-        ohlcv_map, macro_df, scored_news, trending_df = state.get_market_inputs(
-            horizon, universe, use_cache=not refresh
-        )
-
         if refresh:
             snap_file = DATA_CACHE_DIR / "snapshots" / f"{horizon}__{universe}.joblib"
             if snap_file.exists():
@@ -292,7 +289,12 @@ def create_app() -> FastAPI:
         snap = None if refresh else load_scan_snapshot(horizon, universe, ttl_hours=ttl)
         if snap is not None:
             scan_df, skipped_map, horizon_tr = snap
+            ohlcv_map = state.ohlcv_cache.get(f"{horizon}:{universe}", {})
+            trending_df = state.trending_df if state.trending_df is not None else pd.DataFrame()
         else:
+            ohlcv_map, macro_df, scored_news, trending_df = state.get_market_inputs(
+                horizon, universe, use_cache=not refresh
+            )
             out = scan_market_predictions(
                 horizon_name=horizon,
                 universe_name=universe,
@@ -306,12 +308,26 @@ def create_app() -> FastAPI:
             )
             scan_df, skipped_map, horizon_tr = out.scan_df, out.skipped_tickers, out.horizon_track_record
 
+        pulse_tickers = ("^NSEI", "^NSEBANK", "^INDIAVIX", "USDINR=X", "GOLDBEES.NS", "SILVERBEES.NS", "BTC-USD")
+        live_q = fetch_live_quotes(pulse_tickers) if not ohlcv_map or refresh else {}
         pulse = []
-        for pt in ("^NSEI", "^NSEBANK", "^INDIAVIX", "USDINR=X", "GOLDBEES.NS", "SILVERBEES.NS", "BTC-USD"):
+        for pt in pulse_tickers:
             pdf = ohlcv_map.get(pt)
             if pdf is not None and len(pdf) >= 2:
                 last_v = float(pdf["Close"].iloc[-1])
                 chg_v = float(pdf["Close"].pct_change(1).iloc[-1] * 100.0)
+                pulse.append(
+                    {
+                        "ticker": pt,
+                        "value": _clean_value(last_v),
+                        "formatted": format_pulse_value(pt, last_v),
+                        "chg_pct": round(chg_v, 2),
+                    }
+                )
+            elif pt in live_q:
+                last_v = float(live_q[pt]["price"])
+                prev_v = float(live_q[pt]["prev_close"])
+                chg_v = ((last_v / prev_v) - 1.0) * 100.0 if prev_v > 0 else 0.0
                 pulse.append(
                     {
                         "ticker": pt,
@@ -689,6 +705,11 @@ def create_app() -> FastAPI:
                 "ledger_summary": summary,
             }
         )
+
+    @api.get("/api/v1/quotes/live")
+    def api_v1_live_quotes(tickers: str = Query("GOLDBEES.NS,SILVERBEES.NS,^NSEI,BTC-USD")) -> Dict[str, Any]:
+        t_list = [t.strip() for t in tickers.split(",") if t.strip()]
+        return _clean_value({"quotes": fetch_live_quotes(t_list)})
 
     @api.get("/api/v1/paper/brokers")
     def api_paper_brokers() -> Dict[str, Any]:

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -17,18 +17,19 @@ import {
   Sun,
 } from "lucide-react";
 import { api } from "./api";
-import { AlphaDiscoveryView } from "./components/AlphaDiscoveryView";
-import { BacktestView } from "./components/BacktestView";
-import { DeepDiveView } from "./components/DeepDiveView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { GuideAuditView } from "./components/GuideAuditView";
-import { MarketRadar } from "./components/MarketRadar";
-import { ModelObservatoryView } from "./components/ModelObservatoryView";
-import { PaperDeskView } from "./components/PaperDeskView";
-import { PortfolioRiskView } from "./components/PortfolioRiskView";
-import { PredictionLabView } from "./components/PredictionLabView";
-import { ResearchLibraryView } from "./components/ResearchLibraryView";
 import type { ConfigResponse, ScanResponse } from "./types";
+
+const AlphaDiscoveryView = lazy(() => import("./components/AlphaDiscoveryView").then((m) => ({ default: m.AlphaDiscoveryView })));
+const BacktestView = lazy(() => import("./components/BacktestView").then((m) => ({ default: m.BacktestView })));
+const DeepDiveView = lazy(() => import("./components/DeepDiveView").then((m) => ({ default: m.DeepDiveView })));
+const GuideAuditView = lazy(() => import("./components/GuideAuditView").then((m) => ({ default: m.GuideAuditView })));
+const MarketRadar = lazy(() => import("./components/MarketRadar").then((m) => ({ default: m.MarketRadar })));
+const ModelObservatoryView = lazy(() => import("./components/ModelObservatoryView").then((m) => ({ default: m.ModelObservatoryView })));
+const PaperDeskView = lazy(() => import("./components/PaperDeskView").then((m) => ({ default: m.PaperDeskView })));
+const PortfolioRiskView = lazy(() => import("./components/PortfolioRiskView").then((m) => ({ default: m.PortfolioRiskView })));
+const PredictionLabView = lazy(() => import("./components/PredictionLabView").then((m) => ({ default: m.PredictionLabView })));
+const ResearchLibraryView = lazy(() => import("./components/ResearchLibraryView").then((m) => ({ default: m.ResearchLibraryView })));
 
 type TabId = "radar" | "deep_dive" | "predictions" | "alpha" | "backtest" | "risk" | "paper" | "models" | "research" | "guide";
 type MarketScope = "INDIA" | "US" | "CROSS";
@@ -293,6 +294,7 @@ export default function App() {
 
         <main className="shell-content">
           <ErrorBoundary>
+            <Suspense fallback={<div className="empty-state">Loading workspace...</div>}>
             {error && <div className="banner-warn">{error}</div>}
 
             {activeTab === "radar" && (
@@ -349,6 +351,7 @@ export default function App() {
             {activeTab === "guide" && (
               <GuideAuditView horizon={horizon} universe={universe} feeSchedule={config?.fee_schedule ?? {}} />
             )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

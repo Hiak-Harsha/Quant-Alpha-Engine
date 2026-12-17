@@ -72,10 +72,19 @@ def _tune_single_family(
                 "reg_alpha": trial.suggest_float("reg_alpha", 0.1, 10.0, log=True),
                 "reg_lambda": trial.suggest_float("reg_lambda", 0.5, 25.0, log=True),
             }
+        elif model_name == "hist_gbdt":
+            params = {
+                "n_estimators": trial.suggest_int("n_estimators", 80, 260),
+                "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.08, log=True),
+                "num_leaves": trial.suggest_int("num_leaves", 12, 35),
+                "max_depth": trial.suggest_int("max_depth", 3, 6),
+                "min_samples_leaf": trial.suggest_int("min_samples_leaf", 25, 90),
+                "reg_lambda": trial.suggest_float("reg_lambda", 1.0, 25.0, log=True),
+            }
         elif model_name == "linear_ridge":
             params = {
-                "alpha": trial.suggest_float("alpha", 1.0, 500.0, log=True),
-                "C": trial.suggest_float("C", 0.01, 2.0, log=True),
+                "alpha": trial.suggest_float("alpha", 0.005, 1.0, log=True),
+                "C": trial.suggest_float("C", 0.01, 1.0, log=True),
             }
         else:
             return 0.0
@@ -122,7 +131,7 @@ def tune_hyperparameters(
     ts_sub = ts.iloc[mask].reset_index(drop=True)
 
     best_params: Dict[str, Dict[str, Any]] = {}
-    for family in ("linear_ridge", "lightgbm", "xgboost"):
+    for family in ("linear_ridge", "lightgbm", "xgboost", "hist_gbdt"):
         try:
             best_params[family] = _tune_single_family(
                 model_name=family,

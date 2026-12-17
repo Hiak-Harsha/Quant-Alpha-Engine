@@ -459,6 +459,49 @@ class PaperBrokerSimulator:
 
         return True, f"Executed {prev.side} {prev.qty:g} {prev.ticker} @ {prev.price:,.2f} (Fee: {f['total_fee']:.2f})"
 
+    def check_and_execute_triggers(
+        self,
+        account_id: str,
+        price_map: Optional[Dict[str, float]] = None,
+    ) -> List[str]:
+        """Auto-close open positions when live price hits Stop-Loss or Take-Profit guardrails."""
+        p_map = price_map or {}
+        if not p_map:
+            return []
+        with self._connect() as conn:
+            pos_rows = conn.execute(
+                "SELECT * FROM sim_positions WHERE account_id = ?",
+                (account_id,),
+            ).fetchall()
+
+        executed: List[str] = []
+        for r in pos_rows:
+            t = str(r["ticker"])
+            qty = float(r["qty"])
+            ltp = float(p_map.get(t, 0.0))
+            sl = float(r["stop_loss"] or 0.0)
+            tp = float(r["take_profit"] or 0.0)
+            if ltp <= 0.0 or qty <= 0.0:
+                continue
+            trigger_reason = ""
+            if sl > 0.0 and ltp <= sl:
+                trigger_reason = f"AUTO_SL_TRIGGER ({ltp:,.2f} <= SL {sl:,.2f})"
+            elif tp > 0.0 and ltp >= tp:
+                trigger_reason = f"AUTO_TP_TRIGGER ({ltp:,.2f} >= TP {tp:,.2f})"
+            if trigger_reason:
+                ok, msg = self.execute_order(
+                    account_id=account_id,
+                    ticker=t,
+                    side="SELL",
+                    qty=qty,
+                    fill_price=ltp,
+                    signal_verdict=str(r["signal_verdict"] or ""),
+                    notes=trigger_reason,
+                )
+                if ok:
+                    executed.append(f"{t}: {trigger_reason} -> {msg}")
+        return executed
+
     def get_portfolio_snapshot(
         self,
         account_id: str,
@@ -467,6 +510,9 @@ class PaperBrokerSimulator:
         """Compute live mark-to-market equity, unrealized/realized P&L, holdings, and orders."""
         acc = self.get_account(account_id)
         p_map = price_map or {}
+        if p_map:
+            self.check_and_execute_triggers(account_id, p_map)
+            acc = self.get_account(account_id)
         with self._connect() as conn:
             pos_rows = conn.execute(
                 "SELECT * FROM sim_positions WHERE account_id = ? ORDER BY opened_at_utc DESC",
