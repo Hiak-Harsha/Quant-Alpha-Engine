@@ -280,7 +280,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
           </div>
           {growwLive.error ? (
             <div style={{ fontSize: "0.82rem", marginTop: "0.3rem" }}>
-              {growwLive.error} — Ensure your Groww token is an active Trading API session access token (not an unexchanged `auth-totp` key) and your IP is authorized.
+              Groww API returned <strong>HTTP 403 (Access Forbidden)</strong>. Your current token in <code>.env</code> is an <code>auth-totp</code> key — exchange it for a Groww session Access Token (via Groww Trading API TOTP flow) and authorize your IP, then update <code>GROWW_ACCESS_TOKEN</code> in <code>.env</code> and restart the server.
             </div>
           ) : (
             <div style={{ fontSize: "0.82rem", marginTop: "0.3rem" }}>
@@ -303,31 +303,31 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
           </div>
           <div className="metric-card">
             <div className="metric-label">Available Cash</div>
-            <div className="metric-value num">Rs {portfolio.cash_balance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div className="metric-value num">{ccy}{portfolio.cash_balance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
             <div className="metric-sub muted">Delivery Long-Only Wallet</div>
           </div>
           <div className="metric-card">
             <div className="metric-label">Holdings Value</div>
-            <div className="metric-value num">Rs {portfolio.market_value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-            <div className="metric-sub muted">Invested Cost: Rs {portfolio.invested_cost.toLocaleString()}</div>
+            <div className="metric-value num">{ccy}{portfolio.market_value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div className="metric-sub muted">Invested Cost: {ccy}{portfolio.invested_cost.toLocaleString()}</div>
           </div>
           <div className="metric-card">
             <div className="metric-label">Unrealized P&amp;L</div>
             <div className={`metric-value num ${portfolio.unrealized_pnl >= 0 ? "up" : "dn"}`}>
-              Rs {portfolio.unrealized_pnl >= 0 ? "+" : ""}
+              {ccy}{portfolio.unrealized_pnl >= 0 ? "+" : ""}
               {portfolio.unrealized_pnl.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </div>
           </div>
           <div className="metric-card">
             <div className="metric-label">Realized P&amp;L</div>
             <div className={`metric-value num ${portfolio.realized_pnl >= 0 ? "up" : "dn"}`}>
-              Rs {portfolio.realized_pnl >= 0 ? "+" : ""}
+              {ccy}{portfolio.realized_pnl >= 0 ? "+" : ""}
               {portfolio.realized_pnl.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </div>
           </div>
           <div className="metric-card">
             <div className="metric-label">Real Fees Paid</div>
-            <div className="metric-value num warn">Rs {portfolio.total_fees_paid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div className="metric-value num warn">{ccy}{portfolio.total_fees_paid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
             <div className="metric-sub muted">STT + Stamp + NSE + GST + DP</div>
           </div>
         </div>
