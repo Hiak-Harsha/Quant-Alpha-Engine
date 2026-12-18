@@ -102,6 +102,9 @@ class _RuntimeState:
         self.trending_df: Optional[pd.DataFrame] = None
         self.asset_reports: Dict[str, Any] = {}
         self.backtest_cache: Dict[str, Dict[str, Any]] = {}
+        self.factors_cache: Dict[str, Dict[str, Any]] = {}
+        self.predictions_lab_cache: Dict[str, Dict[str, Any]] = {}
+        self.refreshing_scans: set[str] = set()
 
     def get_bundle(self, horizon: str) -> Dict[str, Any]:
         if horizon not in HORIZON_CONFIGS:
@@ -257,7 +260,7 @@ def create_app() -> FastAPI:
 
     @api.get("/api/health")
     def health() -> Dict[str, Any]:
-        trained = [h for h in HORIZON_CONFIGS if (ARTIFACTS_DIR / h / "bundle.joblib").exists()]
+        trained = [h for h in HORIZON_CONFIGS if (ARTIFACTS_DIR / h / "ensemble_bundle.joblib").exists()]
         return {
             "status": "ok",
             "market_session": _nse_market_status(),
@@ -301,6 +304,37 @@ def create_app() -> FastAPI:
 
         ttl = 0.25 if horizon == "intraday" else 1.0
         snap = None if refresh else load_scan_snapshot(horizon, universe, ttl_hours=ttl)
+        if snap is None and not refresh:
+            stale_snap = load_scan_snapshot(horizon, universe, ttl_hours=9999.0)
+            if stale_snap is not None:
+                snap = stale_snap
+                swr_key = f"{horizon}:{universe}"
+                if swr_key not in state.refreshing_scans:
+                    import threading
+
+                    state.refreshing_scans.add(swr_key)
+
+                    def _bg_refresh(h_name: str = horizon, u_name: str = universe, k_name: str = swr_key) -> None:
+                        try:
+                            o_map, m_df, s_news, _ = state.get_market_inputs(h_name, u_name, use_cache=False)
+                            scan_market_predictions(
+                                horizon_name=h_name,
+                                universe_name=u_name,
+                                include_trending=True,
+                                max_trending_extras=10,
+                                use_cache=False,
+                                ohlcv_map=o_map,
+                                macro_df=m_df,
+                                scored_news=s_news,
+                                bundle=bundle,
+                            )
+                        except Exception:
+                            pass
+                        finally:
+                            state.refreshing_scans.discard(k_name)
+
+                    threading.Thread(target=_bg_refresh, daemon=True).start()
+
         if snap is not None:
             scan_df, skipped_map, horizon_tr = snap
             ohlcv_map = state.ohlcv_cache.get(f"{horizon}:{universe}", {})
@@ -760,6 +794,8 @@ def create_app() -> FastAPI:
 
     @api.get("/api/v1/factors/registry")
     def api_v1_factors_registry(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
+        if horizon in state.factors_cache:
+            return state.factors_cache[horizon]
         bundle = state.get_bundle(horizon)
         oof_df = bundle.get("oof_predictions")
         if oof_df is None or oof_df.empty:
@@ -771,13 +807,15 @@ def create_app() -> FastAPI:
         ]
         shap_df = bundle.get("shap_importance")
         factors = evaluate_feature_registry(oof_df, candidate_cols, target_col="target_vol_norm_ret", min_cross_section=2)
-        return _clean_value(
+        res = _clean_value(
             {
                 "horizon": horizon,
                 "factors": factors,
                 "shap_top": _df_records(shap_df.head(30)) if shap_df is not None and not shap_df.empty else [],
             }
         )
+        state.factors_cache[horizon] = res
+        return res
 
     @api.get("/api/v1/portfolio/risk")
     def api_v1_portfolio_risk(
@@ -818,6 +856,8 @@ def create_app() -> FastAPI:
 
     @api.get("/api/v1/predictions/lab")
     def api_v1_predictions_lab(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
+        if horizon in state.predictions_lab_cache:
+            return state.predictions_lab_cache[horizon]
         from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 
         from quant_alpha.backtest.metrics import compute_predictive_metrics
@@ -872,7 +912,7 @@ def create_app() -> FastAPI:
                         }
                     )
 
-        return _clean_value(
+        res_lab = _clean_value(
             {
                 "horizon": horizon,
                 "oof_metrics": oof_metrics,
@@ -880,6 +920,8 @@ def create_app() -> FastAPI:
                 "calibration_curve": cal_bins,
             }
         )
+        state.predictions_lab_cache[horizon] = res_lab
+        return res_lab
 
     @api.get("/api/v1/research/library")
     def api_v1_research_library() -> Dict[str, Any]:
