@@ -21,6 +21,7 @@ interface Props {
   universe: string;
   horizon: string;
   availableTickers: string[];
+  refreshNonce?: number;
   onChangeTicker: (t: string) => void;
   onSendToPaper: (ticker: string) => void;
 }
@@ -61,6 +62,7 @@ export function DeepDiveView({
   universe,
   horizon,
   availableTickers,
+  refreshNonce = 0,
   onChangeTicker,
   onSendToPaper,
 }: Props) {
@@ -93,7 +95,7 @@ export function DeepDiveView({
     return () => {
       cancelled = true;
     };
-  }, [ticker, horizon, universe]);
+  }, [ticker, horizon, universe, refreshNonce]);
 
   const liveScenario = detail
     ? {
@@ -202,7 +204,7 @@ export function DeepDiveView({
             <div className="metric-card">
               <div className="metric-label">Upside Prob / Agree</div>
               <div className="metric-value num">{detail.report.prob_up_pct.toFixed(1)}%</div>
-              <div className="metric-sub muted">{detail.report.model_agreement_pct.toFixed(0)}% of 6 model families agree</div>
+              <div className="metric-sub muted">{detail.report.model_agreement_pct.toFixed(0)}% of {detail.report.model_breakdown.length} model families agree</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">GARCH Annual Vol</div>
@@ -315,7 +317,7 @@ export function DeepDiveView({
           <div className="grid-2">
             <div className="panel">
               <div className="panel-head">
-                <h3 className="panel-title">6-Model Family Breakdown</h3>
+                <h3 className="panel-title">{detail.report.model_breakdown.length}-Model Family Breakdown</h3>
               </div>
               <div style={{ width: "100%", height: "255px", marginBottom: "0.6rem" }}>
                 <ResponsiveContainer>

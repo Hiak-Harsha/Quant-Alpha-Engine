@@ -48,7 +48,6 @@ from quant_alpha.portfolio.construct import is_cash_long_only_asset
 from quant_alpha.predictor import (
     load_scan_snapshot,
     predict_asset,
-    predict_multi_horizon_matrix,
     scan_market_predictions,
 )
 from quant_alpha.ui.components import (
@@ -104,6 +103,7 @@ class _RuntimeState:
         self.backtest_cache: Dict[str, Dict[str, Any]] = {}
         self.factors_cache: Dict[str, Dict[str, Any]] = {}
         self.predictions_lab_cache: Dict[str, Dict[str, Any]] = {}
+        self.asset_horizons_cache: Dict[str, Dict[str, Any]] = {}
         self.refreshing_scans: set[str] = set()
 
     def get_bundle(self, horizon: str) -> Dict[str, Any]:
@@ -497,31 +497,75 @@ def create_app() -> FastAPI:
         universe: str = Query("india_market_gold_silver"),
     ) -> Dict[str, Any]:
         t_clean = ticker.strip().upper()
-        try:
-            reports = predict_multi_horizon_matrix(ticker=t_clean, universe_name=universe)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return _clean_value(
-            {
-                "ticker": t_clean,
-                "rows": [
+        cache_key = f"{t_clean}:{universe}"
+        if cache_key in state.asset_horizons_cache:
+            return state.asset_horizons_cache[cache_key]
+
+        rows_out: List[Dict[str, Any]] = []
+        for h_name, hcfg in HORIZON_CONFIGS.items():
+            snap = load_scan_snapshot(h_name, universe, ttl_hours=9999.0)
+            matched_row = None
+            horizon_tr: Dict[str, Any] = {}
+            if snap is not None:
+                scan_df, _, horizon_tr = snap
+                if not scan_df.empty and "ticker" in scan_df.columns:
+                    sub = scan_df[scan_df["ticker"] == t_clean]
+                    if not sub.empty:
+                        matched_row = sub.iloc[0]
+
+            if matched_row is not None:
+                rows_out.append(
                     {
-                        "horizon_name": r.horizon_name,
-                        "horizon": r.horizon_display,
-                        "verdict": r.verdict,
-                        "raw_verdict": r.raw_verdict,
-                        "composite_ret_pct": r.composite_expected_ret_pct,
-                        "prob_up_pct": r.prob_up_pct,
-                        "consensus_pct": r.model_agreement_pct,
-                        "garch_vol_pct": r.garch_ann_vol_pct,
-                        "regime": r.regime_label,
-                        "alloc_pct": r.suggested_allocation_pct,
-                        "oos_sharpe": r.backtest_track_record.get("sharpe"),
+                        "horizon_name": h_name,
+                        "horizon": hcfg.display_name,
+                        "verdict": matched_row.get("verdict"),
+                        "raw_verdict": matched_row.get("raw_verdict"),
+                        "composite_ret_pct": matched_row.get("composite_ret_pct"),
+                        "prob_up_pct": matched_row.get("prob_up_pct"),
+                        "consensus_pct": matched_row.get("consensus_pct"),
+                        "garch_vol_pct": matched_row.get("garch_vol_pct"),
+                        "regime": matched_row.get("regime"),
+                        "alloc_pct": matched_row.get("alloc_pct"),
+                        "oos_sharpe": horizon_tr.get("sharpe"),
                     }
-                    for r in reports
-                ],
-            }
-        )
+                )
+            else:
+                try:
+                    bundle = state.get_bundle(h_name)
+                    o_map, m_df, s_news, _ = state.get_market_inputs(h_name, universe, use_cache=True)
+                    r = predict_asset(
+                        ticker=t_clean,
+                        horizon_name=h_name,
+                        universe_name=universe,
+                        ohlcv_map=o_map,
+                        macro_df=m_df,
+                        scored_news=s_news,
+                        bundle=bundle,
+                        compute_shap=False,
+                    )
+                    rows_out.append(
+                        {
+                            "horizon_name": r.horizon_name,
+                            "horizon": r.horizon_display,
+                            "verdict": r.verdict,
+                            "raw_verdict": r.raw_verdict,
+                            "composite_ret_pct": r.composite_expected_ret_pct,
+                            "prob_up_pct": r.prob_up_pct,
+                            "consensus_pct": r.model_agreement_pct,
+                            "garch_vol_pct": r.garch_ann_vol_pct,
+                            "regime": r.regime_label,
+                            "alloc_pct": r.suggested_allocation_pct,
+                            "oos_sharpe": r.backtest_track_record.get("sharpe"),
+                        }
+                    )
+                except Exception:
+                    continue
+
+        if not rows_out:
+            raise HTTPException(status_code=404, detail=f"No horizon forecasts available for '{t_clean}'.")
+        res = _clean_value({"ticker": t_clean, "rows": rows_out})
+        state.asset_horizons_cache[cache_key] = res
+        return res
 
     @api.get("/api/backtest")
     def get_backtest(horizon: str = Query("next_day")) -> Dict[str, Any]:

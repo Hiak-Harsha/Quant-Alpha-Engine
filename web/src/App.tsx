@@ -61,6 +61,7 @@ export default function App() {
 
   const [scan, setScan] = useState<ScanResponse | null>(null);
   const [scanLoading, setScanLoading] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -111,6 +112,7 @@ export default function App() {
   const loadScan = async (refresh = false) => {
     setScanLoading(true);
     setError(null);
+    if (refresh) setRefreshNonce((n) => n + 1);
     try {
       const data = await api.getScan(horizon, universe, refresh);
       setScan(data);
@@ -318,6 +320,7 @@ export default function App() {
                 universe={universe}
                 horizon={horizon}
                 availableTickers={availableTickers}
+                refreshNonce={refreshNonce}
                 onChangeTicker={setSelectedTicker}
                 onSendToPaper={(t) => {
                   setSelectedTicker(t);

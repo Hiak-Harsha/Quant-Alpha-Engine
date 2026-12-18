@@ -262,7 +262,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         <div className="kpi-grid">
           <div className="metric-card">
             <div className="metric-label">Total Equity</div>
-            <div className="metric-value num">Rs {portfolio.total_equity.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div className="metric-value num">{ccy}{portfolio.total_equity.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
             <div className={`metric-sub num ${portfolio.net_return_pct >= 0 ? "up" : "dn"}`}>
               {portfolio.net_return_pct >= 0 ? "+" : ""}
               {portfolio.net_return_pct.toFixed(2)}% vs Start
@@ -419,8 +419,8 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
             <div className={preview.valid ? "why-card" : "banner-warn"} style={{ marginBottom: "0.75rem" }}>
               {preview.valid ? (
                 <div style={{ fontSize: "0.83rem", lineHeight: 1.55 }}>
-                  <strong>Order Value:</strong> Rs {preview.notional.toLocaleString(undefined, { minimumFractionDigits: 2 })} |{" "}
-                  <strong>Total Broker Charges:</strong> Rs {preview.fees.total_fee.toFixed(2)} ({preview.fees.fee_bps.toFixed(1)} bps)
+                  <strong>Order Value:</strong> {ccy}{preview.notional.toLocaleString(undefined, { minimumFractionDigits: 2 })} |{" "}
+                  <strong>Total Broker Charges:</strong> {ccy}{preview.fees.total_fee.toFixed(2)} ({preview.fees.fee_bps.toFixed(1)} bps)
                   <br />
                   <span className="muted">
                     STT: {preview.fees.stt.toFixed(2)} | Stamp: {preview.fees.stamp_duty.toFixed(2)} | NSE+SEBI:{" "}
