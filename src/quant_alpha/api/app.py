@@ -96,6 +96,7 @@ class _RuntimeState:
     def __init__(self) -> None:
         self.bundles: Dict[str, Dict[str, Any]] = {}
         self.ohlcv_cache: Dict[str, Dict[str, pd.DataFrame]] = {}
+        self.ohlcv_cache_ts: Dict[str, float] = {}
         self.macro_df: Optional[pd.DataFrame] = None
         self.scored_news: Optional[pd.DataFrame] = None
         self.trending_df: Optional[pd.DataFrame] = None
@@ -122,8 +123,11 @@ class _RuntimeState:
         use_cache: bool = True,
     ) -> tuple[Dict[str, pd.DataFrame], pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         key = f"{horizon}:{universe}"
-        if not use_cache:
+        max_age_sec = 900.0 if horizon == "intraday" else 3600.0
+        cached_at = self.ohlcv_cache_ts.get(key, 0.0)
+        if not use_cache or (cached_at and (pd.Timestamp.utcnow().timestamp() - cached_at) > max_age_sec):
             self.ohlcv_cache.pop(key, None)
+            self.ohlcv_cache_ts.pop(key, None)
             self.macro_df = None
             self.scored_news = None
             self.trending_df = None
@@ -142,6 +146,7 @@ class _RuntimeState:
                 max_workers=10,
             )
             self.ohlcv_cache[key] = ohlcv_map
+            self.ohlcv_cache_ts[key] = pd.Timestamp.utcnow().timestamp()
 
         macro_df = self.macro_df
         if macro_df is None:
@@ -294,7 +299,7 @@ def create_app() -> FastAPI:
             if snap_file.exists():
                 snap_file.unlink()
 
-        ttl = 0.5 if horizon == "intraday" else 6.0
+        ttl = 0.25 if horizon == "intraday" else 1.0
         snap = None if refresh else load_scan_snapshot(horizon, universe, ttl_hours=ttl)
         if snap is not None:
             scan_df, skipped_map, horizon_tr = snap

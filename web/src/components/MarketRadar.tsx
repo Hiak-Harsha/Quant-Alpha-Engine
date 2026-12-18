@@ -147,7 +147,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                 <tr>
                   <th>Ticker</th>
                   <th>Ref Date</th>
-                  <th>Prev Close</th>
+                  <th>Last Close</th>
                   <th>Model View</th>
                   <th>Est. Move</th>
                   <th>Pred. Close</th>
@@ -192,7 +192,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                 <tr>
                   <th>Ticker</th>
                   <th>Ref Date</th>
-                  <th>Prev Close</th>
+                  <th>Last Close</th>
                   <th>Est. Move</th>
                   <th>Pred. Close</th>
                   <th>1-Sigma Band</th>
@@ -246,7 +246,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
                 <tr>
                   <th>Ticker</th>
                   <th>Ref Date</th>
-                  <th>Prev Close</th>
+                  <th>Last Close</th>
                   <th>1-Bar Chg</th>
                   <th>Model View</th>
                   <th>Est. Move</th>
