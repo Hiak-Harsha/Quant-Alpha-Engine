@@ -213,8 +213,27 @@ class AccountRequest(BaseModel):
     starting_cash: float = Field(default=100000.0, ge=1000.0)
 
 
+def _load_project_env() -> None:
+    env_path = PROJECT_ROOT / ".env"
+    if not env_path.exists():
+        return
+    try:
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ and v:
+                os.environ[k] = v
+    except Exception:
+        pass
+
+
 def create_app() -> FastAPI:
     """Build and configure the FastAPI application."""
+    _load_project_env()
     configure_logging()
     ensure_directories()
 
