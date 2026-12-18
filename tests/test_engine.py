@@ -1259,6 +1259,27 @@ def test_hft_upgrades_split_sanitizer_l2_book_and_reconcile(tmp_path) -> None:
     assert client.get("/api/v1/market/l2/GOLDBEES.NS").status_code == 200
     assert client.post("/api/v1/paper/reconcile?account_id=india_inr_desk").status_code == 200
 
+    # 5. Intraday MIS fee path in _simulate_model_portfolio
+    from quant_alpha.backtest.engine import _simulate_model_portfolio
+    from quant_alpha.config import HORIZON_CONFIGS, EngineSettings
+
+    oof_mini = pd.DataFrame(
+        {
+            "Timestamp": pd.date_range("2025-01-01", periods=10, freq="1h"),
+            "ticker": ["RELIANCE.NS"] * 10,
+            "bar_ret_1": np.full(10, 0.002),
+            "est_ann_vol": np.full(10, 0.20),
+            "prob_regime_crisis": np.full(10, 0.1),
+            "pred_vol_ensemble": np.full(10, 0.8),
+            "prob_up_ensemble": np.full(10, 0.65),
+        }
+    )
+    net_r, turn = _simulate_model_portfolio(
+        oof_mini, "pred_vol_ensemble", "prob_up_ensemble", HORIZON_CONFIGS["intraday"], EngineSettings()
+    )
+    assert len(net_r) == 10
+    assert np.isfinite(net_r.sum())
+
 
 
 

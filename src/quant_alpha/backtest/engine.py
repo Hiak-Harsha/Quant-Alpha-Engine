@@ -90,7 +90,7 @@ def _simulate_model_portfolio(
         buy_rates = np.array(
             [
                 compute_broker_order_fees(
-                    str(t), "BUY", 100000.0, broker_id="zerodha", product_type="MIS"
+                    str(t), "BUY", qty=100.0, notional_value=100000.0, broker_id="zerodha", product_type="MIS"
                 )["total_fee"] / 100000.0 + slippage_rate
                 for t in w_norm.columns
             ],
@@ -99,7 +99,7 @@ def _simulate_model_portfolio(
         sell_rates = np.array(
             [
                 compute_broker_order_fees(
-                    str(t), "SELL", 100000.0, broker_id="zerodha", product_type="MIS"
+                    str(t), "SELL", qty=100.0, notional_value=100000.0, broker_id="zerodha", product_type="MIS"
                 )["total_fee"] / 100000.0 + slippage_rate
                 for t in w_norm.columns
             ],
