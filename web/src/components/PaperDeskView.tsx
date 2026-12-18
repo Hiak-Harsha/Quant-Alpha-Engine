@@ -210,7 +210,14 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         <div className="controls">
           <Wallet size={17} color="var(--gold)" />
           <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-            {accounts.map((a) => (
+            {(accounts.length > 0
+              ? accounts
+              : [
+                  { account_id: "default_student", owner_name: "Student Research Desk" },
+                  { account_id: "india_inr_desk", owner_name: "India NSE/BSE Paper Desk (INR)" },
+                  { account_id: "us_usd_desk", owner_name: "US NYSE/NASDAQ Paper Desk (USD)" },
+                ]
+            ).map((a) => (
               <option key={a.account_id} value={a.account_id}>
                 {a.owner_name} ({a.account_id})
               </option>

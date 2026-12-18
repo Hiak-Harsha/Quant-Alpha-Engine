@@ -317,11 +317,29 @@ export function DeepDiveView({
               <div className="panel-head">
                 <h3 className="panel-title">6-Model Family Breakdown</h3>
               </div>
-              <div style={{ width: "100%", height: "230px", marginBottom: "0.6rem" }}>
+              <div style={{ width: "100%", height: "255px", marginBottom: "0.6rem" }}>
                 <ResponsiveContainer>
-                  <BarChart data={detail.report.model_breakdown}>
+                  <BarChart data={detail.report.model_breakdown} margin={{ top: 8, right: 12, left: 4, bottom: 18 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
-                    <XAxis dataKey="model" tick={{ fill: pal.tick, fontSize: 10 }} />
+                    <XAxis
+                      dataKey="model"
+                      interval={0}
+                      angle={-18}
+                      textAnchor="end"
+                      height={60}
+                      tick={{ fill: pal.tick, fontSize: 10 }}
+                      tickFormatter={(v: string) =>
+                        v
+                          .replace(" (Leaf-wise GBDT)", "")
+                          .replace(" (Depth-wise GBDT)", "")
+                          .replace(" (Regularized Binned)", "")
+                          .replace(" / Logistic Baseline", "")
+                          .replace("Cross-Sectional & HFT Flow Alpha", "CS & HFT Alpha")
+                          .replace("Classical Multi-Signal Quant", "Classical Quant")
+                          .replace("Regularized Neural MLP", "Neural MLP")
+                          .replace("ExtraTrees Ensemble", "ExtraTrees")
+                      }
+                    />
                     <YAxis tick={{ fill: pal.tick, fontSize: 11 }} />
                     <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
                     <ReferenceLine y={0} stroke={pal.refLine} />
@@ -372,12 +390,12 @@ export function DeepDiveView({
               </div>
               {detail.drivers.length > 0 ? (
                 <>
-                  <div style={{ width: "100%", height: "230px", marginBottom: "0.6rem" }}>
+                  <div style={{ width: "100%", height: "255px", marginBottom: "0.6rem" }}>
                     <ResponsiveContainer>
-                      <BarChart data={[...detail.drivers].reverse()} layout="vertical">
+                      <BarChart data={[...detail.drivers].reverse()} layout="vertical" margin={{ top: 8, right: 18, left: 8, bottom: 8 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                         <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
-                        <YAxis type="category" dataKey="label" width={165} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
+                        <YAxis type="category" dataKey="label" width={180} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
                         <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
                         <ReferenceLine x={0} stroke={pal.refLine} />
                         <Bar dataKey="shap_impact" name="SHAP Impact">

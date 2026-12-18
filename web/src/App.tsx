@@ -221,10 +221,10 @@ export default function App() {
             <button
               className="btn"
               onClick={() => setAutoLive((v) => !v)}
-              title="Toggle 30s Live Market Auto-Sync"
+              title="Toggle 60s Live Market Auto-Sync"
             >
               <span className={`badge ${autoLive ? "badge-live" : "badge-neut"}`}>
-                {autoLive ? "LIVE 30s" : "PAUSED"}
+                {autoLive ? "LIVE 60s" : "PAUSED"}
               </span>
             </button>
 

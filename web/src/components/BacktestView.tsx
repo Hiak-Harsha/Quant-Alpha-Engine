@@ -122,12 +122,12 @@ export function BacktestView({ horizon }: Props) {
           <div className="panel-head">
             <h3 className="panel-title">OOS Cumulative Equity Curves (Net of Costs)</h3>
           </div>
-          <div style={{ width: "100%", height: "300px" }}>
+          <div style={{ width: "100%", height: "340px" }}>
             <ResponsiveContainer>
-              <LineChart data={data.equity_curves}>
+              <LineChart data={data.equity_curves} margin={{ top: 8, right: 14, left: 4, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                 <XAxis dataKey="date" tick={{ fill: pal.tick, fontSize: 11 }} minTickGap={30} />
-                <YAxis tick={{ fill: pal.tick, fontSize: 11 }} />
+                <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `${v.toFixed(2)}x`} tick={{ fill: pal.tick, fontSize: 11 }} />
                 <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 {eqKeys.slice(0, 6).map((k, idx) => (
@@ -142,12 +142,12 @@ export function BacktestView({ horizon }: Props) {
           <div className="panel-head">
             <h3 className="panel-title">Top 15 Global Feature Importance (Mean |SHAP|)</h3>
           </div>
-          <div style={{ width: "100%", height: "300px" }}>
+          <div style={{ width: "100%", height: "340px" }}>
             <ResponsiveContainer>
-              <BarChart data={[...data.global_shap].reverse()} layout="vertical">
+              <BarChart data={[...data.global_shap].reverse()} layout="vertical" margin={{ top: 8, right: 18, left: 10, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                 <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
-                <YAxis type="category" dataKey="label" width={175} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
+                <YAxis type="category" dataKey="label" width={185} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
                 <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
                 <Bar dataKey="mean_abs_shap" fill={pal.accent} name="Mean |SHAP|" />
               </BarChart>
