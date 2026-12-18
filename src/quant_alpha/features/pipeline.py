@@ -14,6 +14,10 @@ from quant_alpha.features.cross_sectional import (
     add_cross_sectional_features,
     select_canonical_tickers,
 )
+from quant_alpha.features.india_institutional import (
+    compute_india_institutional_features,
+    sanitize_unadjusted_splits,
+)
 from quant_alpha.features.technical import compute_technical_features
 from quant_alpha.features.volatility import compute_volatility_features
 
@@ -40,22 +44,24 @@ def build_asset_feature_frame(
     horizon_cfg: HorizonConfig,
 ) -> pd.DataFrame:
     """Build complete feature and target DataFrame for a single asset."""
+    clean_df = sanitize_unadjusted_splits(ohlcv_df)
     is_intraday = horizon_cfg.interval not in {"1d", "1wk", "1mo"}
-    tech = compute_technical_features(ohlcv_df, is_intraday=is_intraday)
-    vol = compute_volatility_features(ohlcv_df, bars_per_year=horizon_cfg.bars_per_year)
+    tech = compute_technical_features(clean_df, is_intraday=is_intraday)
+    vol = compute_volatility_features(clean_df, bars_per_year=horizon_cfg.bars_per_year)
     cross = build_cross_asset_features(
         target_ticker=ticker,
-        target_df=ohlcv_df,
+        target_df=clean_df,
         ohlcv_map=ohlcv_map,
         macro_df=macro_df,
         is_intraday=is_intraday,
         bars_per_year=horizon_cfg.bars_per_year,
     )
+    inst = compute_india_institutional_features(clean_df, ohlcv_map=ohlcv_map, macro_df=macro_df)
 
-    combined = pd.concat([tech, vol, cross], axis=1)
+    combined = pd.concat([tech, vol, cross, inst], axis=1)
     combined = combined.loc[:, ~combined.columns.duplicated()]
 
-    close = ohlcv_df["Close"].astype(float)
+    close = clean_df["Close"].astype(float)
     h = horizon_cfg.forecast_horizon
     fwd_ret = (close.shift(-h) / close) - 1.0
 

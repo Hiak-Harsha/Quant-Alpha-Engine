@@ -271,6 +271,8 @@ class VerdictConfig:
     news_min_articles: int = 2
     news_nudge_scale: float = 0.30
     news_blend_weight: float = 0.15
+    edge_to_cost_mult: float = 1.5
+    min_prob_edge: float = 0.01
 
 
 @dataclass

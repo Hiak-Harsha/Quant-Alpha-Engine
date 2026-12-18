@@ -1212,6 +1212,54 @@ def test_brokers_groww_totp_exchange_and_api_endpoint(monkeypatch) -> None:
     assert body["margins"] == {"cash": 50000}
 
 
+def test_hft_upgrades_split_sanitizer_l2_book_and_reconcile(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+    from quant_alpha.data.broker_feed import compute_l2_book_metrics
+    from quant_alpha.features.india_institutional import (
+        compute_india_institutional_features,
+        sanitize_unadjusted_splits,
+    )
+    from quant_alpha.paper.execution_daemon import reconcile_account_execution
+    from quant_alpha.paper.simulator import PaperBrokerSimulator
+
+    # 1. Split sanitizer eliminates 100:1 unadjusted jump while preserving latest Close
+    dates = pd.date_range("2025-01-01", periods=10, freq="B")
+    close = np.array([0.33, 0.34, 0.335, 0.3355, 33.65, 33.70, 33.80, 33.90, 34.00, 34.10])
+    df_split = pd.DataFrame(
+        {"Open": close, "High": close * 1.01, "Low": close * 0.99, "Close": close, "Volume": np.full(10, 1000.0)},
+        index=dates,
+    )
+    clean_df = sanitize_unadjusted_splits(df_split)
+    assert np.isclose(clean_df["Close"].iloc[-1], 34.10)
+    assert clean_df["Close"].pct_change().abs().max() < 0.10
+
+    # 2. India institutional features
+    inst = compute_india_institutional_features(clean_df, ohlcv_map={"^NSEI": clean_df, "USDINR=X": clean_df})
+    for col in ("india_vix_z21", "india_fii_flow_proxy_5", "india_breadth_momentum_10", "india_risk_appetite_21"):
+        assert col in inst.columns
+
+    # 3. L2 Order Book metrics
+    book = compute_l2_book_metrics(
+        bids=[{"price": 100.0, "quantity": 300}, {"price": 99.9, "quantity": 200}],
+        asks=[{"price": 100.1, "quantity": 100}, {"price": 100.2, "quantity": 100}],
+        ltp=100.05,
+    )
+    assert book["obi_l1"] > 0.0
+    assert book["obi_l5"] > 0.0
+    assert book["micro_price"] > book["mid_price"]
+    assert book["spread_bps"] > 0.0
+
+    # 4. Execution reconciliation & API endpoints
+    sim = PaperBrokerSimulator(db_path=tmp_path / "recon.db")
+    rec = reconcile_account_execution(sim, "india_inr_desk", use_groww_l2=False)
+    assert rec["account_id"] == "india_inr_desk"
+    client = TestClient(app)
+    assert client.get("/api/v1/market/l2/GOLDBEES.NS").status_code == 200
+    assert client.post("/api/v1/paper/reconcile?account_id=india_inr_desk").status_code == 200
+
+
 
 
 

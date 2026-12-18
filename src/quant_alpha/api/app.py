@@ -29,6 +29,7 @@ from quant_alpha.config import (
     configure_logging,
     ensure_directories,
 )
+from quant_alpha.data.broker_feed import fetch_groww_l2_microstructure
 from quant_alpha.data.live_quotes import fetch_live_quotes
 from quant_alpha.data.macro_feed import load_all_macro_series
 from quant_alpha.data.market_feed import fetch_ohlcv, fetch_universe_ohlcv
@@ -47,6 +48,7 @@ from quant_alpha.paper.brokers import (
     list_brokers_status,
 )
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE
+from quant_alpha.paper.execution_daemon import reconcile_account_execution
 from quant_alpha.paper.ledger import PaperLedger, log_paper_signals
 from quant_alpha.paper.simulator import PaperBrokerSimulator, compute_prediction_market_correlation
 from quant_alpha.portfolio.construct import is_cash_long_only_asset
@@ -851,6 +853,14 @@ def create_app() -> FastAPI:
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return _clean_value({**fetch_groww_account_snapshot(), "message": msg})
+
+    @api.get("/api/v1/market/l2/{ticker}")
+    def api_market_l2(ticker: str) -> Dict[str, Any]:
+        return _clean_value(fetch_groww_l2_microstructure(ticker))
+
+    @api.post("/api/v1/paper/reconcile")
+    def api_paper_reconcile(account_id: str = Query(default="india_inr_desk")) -> Dict[str, Any]:
+        return _clean_value(reconcile_account_execution(PaperBrokerSimulator(), account_id=account_id))
 
     @api.get("/api/v1/markets/status")
     def api_v1_markets_status() -> Dict[str, Any]:

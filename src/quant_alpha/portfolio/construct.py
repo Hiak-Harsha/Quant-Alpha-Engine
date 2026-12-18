@@ -26,10 +26,18 @@ def compute_signal_raw_weights(
     cp = np.nan_to_num(np.asarray(crisis_prob, dtype=float), nan=0.2)
 
     conf = vcfg.conf_base + vcfg.conf_prob_slope * np.abs(pu - 0.5)
+    horizon_vol = ev * np.sqrt(float(horizon_cfg.forecast_horizon) / float(max(1, horizon_cfg.bars_per_year)))
+    expected_edge = np.abs(pv) * horizon_vol
+    round_trip_cost = 2.0 * (horizon_cfg.tx_cost_bps + horizon_cfg.slippage_bps) / 10000.0
+    passes_conviction = (
+        (np.abs(pv) >= settings.min_signal_threshold)
+        & (expected_edge >= vcfg.edge_to_cost_mult * round_trip_cost)
+        & (np.abs(pu - 0.5) >= vcfg.min_prob_edge)
+    )
     raw_sig = np.where(
-        np.abs(pv) < settings.min_signal_threshold,
-        0.0,
+        passes_conviction,
         np.tanh(pv * vcfg.signal_tanh_scale) * conf,
+        0.0,
     )
     vol_scale = np.clip(horizon_cfg.target_vol_annual / ev, vcfg.min_vol_scale, settings.max_leverage)
     regime_scale = np.clip(1.0 - vcfg.crisis_damp_slope * cp, vcfg.crisis_damp_floor, 1.0)
