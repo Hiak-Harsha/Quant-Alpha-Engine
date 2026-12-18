@@ -16,6 +16,7 @@ from quant_alpha.backtest.metrics import (
 )
 from quant_alpha.config import EngineSettings, HorizonConfig, PortfolioConfig
 from quant_alpha.models.zoo import MODEL_DISPLAY_NAMES
+from quant_alpha.paper.brokers import compute_broker_order_fees
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE, estimate_one_way_cost_rate
 from quant_alpha.portfolio.construct import compute_signal_raw_weights, construct_portfolio_weights_df
 
@@ -85,14 +86,34 @@ def _simulate_model_portfolio(
     turnover = delta_w.abs().sum(axis=1)
 
     slippage_rate = horizon_cfg.slippage_bps / 10000.0
-    buy_rates = np.array(
-        [estimate_one_way_cost_rate(str(t), side="BUY", schedule=DEFAULT_FEE_SCHEDULE) + slippage_rate for t in w_norm.columns],
-        dtype=float,
-    )
-    sell_rates = np.array(
-        [estimate_one_way_cost_rate(str(t), side="SELL", schedule=DEFAULT_FEE_SCHEDULE) + slippage_rate for t in w_norm.columns],
-        dtype=float,
-    )
+    if horizon_cfg.name == "intraday":
+        buy_rates = np.array(
+            [
+                compute_broker_order_fees(
+                    str(t), "BUY", 100000.0, broker_id="zerodha", product_type="MIS"
+                )["total_fee"] / 100000.0 + slippage_rate
+                for t in w_norm.columns
+            ],
+            dtype=float,
+        )
+        sell_rates = np.array(
+            [
+                compute_broker_order_fees(
+                    str(t), "SELL", 100000.0, broker_id="zerodha", product_type="MIS"
+                )["total_fee"] / 100000.0 + slippage_rate
+                for t in w_norm.columns
+            ],
+            dtype=float,
+        )
+    else:
+        buy_rates = np.array(
+            [estimate_one_way_cost_rate(str(t), side="BUY", schedule=DEFAULT_FEE_SCHEDULE) + slippage_rate for t in w_norm.columns],
+            dtype=float,
+        )
+        sell_rates = np.array(
+            [estimate_one_way_cost_rate(str(t), side="SELL", schedule=DEFAULT_FEE_SCHEDULE) + slippage_rate for t in w_norm.columns],
+            dtype=float,
+        )
     trade_costs = (delta_w.clip(lower=0.0) * buy_rates + (-delta_w).clip(lower=0.0) * sell_rates).sum(axis=1)
     net_ret = gross_ret - trade_costs
     return net_ret, turnover
