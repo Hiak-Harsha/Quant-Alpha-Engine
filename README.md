@@ -33,7 +33,7 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 2. **Causal HFT-Inspired Microstructure, Volatility & Regime Engine (`src/quant_alpha/features/`)**:
    - **186–190 strictly causal features** across 4 horizons:
      - **HFT Microstructure Proxies**: Bar-level Order Flow Imbalance (`ofi_clv_vol_5`, `ofi_clv_vol_20`), Kyle's Lambda price-impact (`kyle_lambda_20`), Corwin-Schultz effective bid-ask spread (`corwin_schultz_spread_10`), causal VWAP deviation (`vwap_dev_20`), and Amihud illiquidity (`amihud_illiq_20`).
-     - **Statistical & Volatility Regimes**: Lo-MacKinlay Variance Ratios (`variance_ratio_5`, `variance_ratio_10`), 63-bar Rescaled-Range Hurst exponent (`hurst_proxy_63`), Jump-vs-Bipower Variation ratio (`jump_bipower_ratio`), expanding 1-step-ahead `GARCH(1,1)` conditional volatility, Parkinson/Garman-Klass range volatility, cross-asset rolling correlations/betas, cross-sectional peer ranks (`cs_rank_*`), and forward-filtered `GaussianHMM` regime probabilities.
+     - **Statistical & Volatility Regimes**: Lo-MacKinlay Variance Ratios (`variance_ratio_5`, `variance_ratio_10`), 63-bar Rescaled-Range Hurst exponent (`hurst_proxy_63`), Jump-vs-Bipower Variation ratio (`jump_bipower_ratio`), expanding 1-step-ahead `GARCH(1,1)` conditional volatility (with corporate-action spike winsorization `v2-winsorized`), Parkinson/Garman-Klass range volatility, cross-asset rolling correlations/betas, cross-sectional peer ranks (`cs_rank_*`), and forward-filtered `GaussianHMM` regime probabilities.
    - **Alpha Factor Evidence Registry (`registry.py`)**: Measures out-of-fold Spearman Rank IC, IC Information Ratio (`IC IR`), sign stability, and turnover proxy.
 
 3. **Leakage-Resistant Walk-Forward Validation & 8-Model Zoo (`src/quant_alpha/models/`)**:
@@ -50,13 +50,14 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
      - `cs_alpha`: **Cross-Sectional & HFT Flow Alpha** (Residual Momentum + Reversal + Low-Vol + OFI + VWAP + Isotonic calibration)
 
 4. **Realistic Backtesting, Cost Parity & PassGate (`src/quant_alpha/backtest/`, `src/quant_alpha/portfolio/`)**:
-   - Exact statutory Indian delivery/intraday charges (STT, Stamp Duty, NSE/SEBI, 18% GST, ₹15.34 DP sell charge) and US SEC/FINRA TAF fees + `2.5%` rebalance hysteresis band.
+   - Exact statutory Indian delivery (`CNC`) & intraday (`MIS`, used automatically for `intraday` backtests) charges (STT, Stamp Duty, NSE/SEBI, 18% GST, ₹15.34 DP sell charge) and US SEC/FINRA TAF fees + `2.5%` rebalance hysteresis band.
    - Benchmark-relative Newey-West HAC regression (`alpha_ann_pct`, `beta_to_bh`, `hac_t_stat`), Deflated Sharpe Ratio (`dsr_prob`), moving-block bootstrap 95% Sharpe CIs, and probability calibration (`brier`, `log_loss`, `ece`).
    - Pre-registered `PassGateConfig` (`alpha_ann_pct > 0`, `HAC t >= 2.0`, `DSR >= 0.95`) gates unproven directional signals (`NO EDGE / GATED`).
 
-5. **Broker-Aware Paper Trading & REST Order Routing (`src/quant_alpha/paper/`)**:
-   - **6 Broker Profiles (`brokers.py`)**: **Zerodha Kite**, **Upstox**, **Angel One**, **Alpaca Markets**, **Interactive Brokers (IBKR)**, and **Quant Alpha Local Simulator**, supporting both **CNC Delivery** and **MIS Intraday** (with margin & MIS fee schedules) plus `MARKET`, `LIMIT`, `STOP`, and `BRACKET` orders.
-   - **Live Broker REST Routing**: When `ALPACA_API_KEY`/`ALPACA_SECRET_KEY`, `ZERODHA_API_KEY`/`ZERODHA_ACCESS_TOKEN`, or `UPSTOX_ACCESS_TOKEN` are set in `.env`, enabling **Broker API Route** submits orders directly to the broker's REST endpoint; otherwise executes cleanly in the local SQLite simulator.
+5. **Broker-Aware Paper Trading, Groww Live Profile & REST Order Routing (`src/quant_alpha/paper/`)**:
+   - **7 Broker Profiles (`brokers.py`)**: **Groww**, **Zerodha Kite**, **Upstox**, **Angel One**, **Alpaca Markets**, **Interactive Brokers (IBKR)**, and **Quant Alpha Local Simulator**, supporting both **CNC Delivery** and **MIS Intraday** (with margin & MIS fee schedules) plus `MARKET`, `LIMIT`, `STOP`, and `BRACKET` orders.
+   - **Groww Live Profile & In-App TOTP Exchange**: `GET /api/v1/paper/groww/live` inspects live Groww margins, holdings, and positions. Any user who clones the repo can enter their own Groww `auth-totp` API key + 6-digit TOTP (or `GROWW_TOTP_SECRET` for `pyotp` auto-refresh) directly in the Paper Trading UI (`POST /api/v1/paper/groww/exchange-totp`); credentials are stored only in the user's local gitignored `.env`.
+   - **Live Broker REST Routing**: When `GROWW_ACCESS_TOKEN`, `ALPACA_API_KEY`/`ALPACA_SECRET_KEY`, `ZERODHA_API_KEY`/`ZERODHA_ACCESS_TOKEN`, or `UPSTOX_ACCESS_TOKEN` are set in `.env`, enabling **Broker API Route** submits orders directly to the broker's REST endpoint; otherwise executes cleanly in the local SQLite simulator.
 
 ---
 
@@ -123,10 +124,11 @@ Open **`http://127.0.0.1:8000`** (`Ctrl+K` / `Cmd+K` for command palette).
 
 ### 4. Verification & Broker / Security Env Vars
 ```powershell
-.\.venv\Scripts\pytest.exe -v   # 30 unit, leakage, cost-parity & API tests
+.\.venv\Scripts\pytest.exe -v   # 33 unit, leakage, broker, cost-parity & API tests
 .\.venv\Scripts\ruff.exe check .
 ```
-Optional `.env` variables:
+Optional `.env` variables (never committed — `.env` and `*.db`/`*.sqlite` are gitignored):
+- `GROWW_API_KEY`, `GROWW_TOTP_SECRET`, `GROWW_ACCESS_TOKEN` (Groww Trade API v1 live profile, TOTP session exchange & order routing)
 - `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` (Alpaca Paper/Live REST order routing)
 - `ZERODHA_API_KEY`, `ZERODHA_ACCESS_TOKEN` (Zerodha Kite Connect REST order routing)
 - `UPSTOX_ACCESS_TOKEN` (Upstox v2 REST order routing)

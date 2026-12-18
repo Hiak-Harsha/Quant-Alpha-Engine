@@ -73,8 +73,8 @@ def test_purged_walkforward_has_zero_overlap_and_gap() -> None:
         min_te = dates.iloc[te_idx].min()
         assert max_tr < min_te
         unique_all = np.sort(dates.unique())
-        pos_tr = int(np.searchsorted(unique_all, max_tr))
-        pos_te = int(np.searchsorted(unique_all, min_te))
+        pos_tr = int(np.searchsorted(unique_all, np.datetime64(max_tr)))
+        pos_te = int(np.searchsorted(unique_all, np.datetime64(min_te)))
         assert (pos_te - pos_tr) >= 10
 
 
@@ -856,8 +856,8 @@ def test_purged_kfold_applies_purge_and_embargo() -> None:
     assert len(folds) == 4
     for tr_idx, te_idx in folds:
         tr_dates = set(dates.iloc[tr_idx])
-        te_min_pos = int(np.searchsorted(unique_all, dates.iloc[te_idx].min()))
-        te_max_pos = int(np.searchsorted(unique_all, dates.iloc[te_idx].max()))
+        te_min_pos = int(np.searchsorted(unique_all, np.datetime64(dates.iloc[te_idx].min())))
+        te_max_pos = int(np.searchsorted(unique_all, np.datetime64(dates.iloc[te_idx].max())))
         # Purge before test start
         for p in range(max(0, te_min_pos - 6), te_min_pos):
             assert unique_all[p] not in tr_dates
@@ -873,8 +873,8 @@ def test_chronological_holdout_isolation() -> None:
     dev_idx, ho_idx = split_chronological_holdout(dates, holdout_frac=0.15, purge_bars=8)
     assert len(dev_idx) > 0 and len(ho_idx) > 0
     unique_all = np.sort(dates.unique())
-    dev_max_pos = int(np.searchsorted(unique_all, dates.iloc[dev_idx].max()))
-    ho_min_pos = int(np.searchsorted(unique_all, dates.iloc[ho_idx].min()))
+    dev_max_pos = int(np.searchsorted(unique_all, np.datetime64(dates.iloc[dev_idx].max())))
+    ho_min_pos = int(np.searchsorted(unique_all, np.datetime64(dates.iloc[ho_idx].min())))
     assert (ho_min_pos - dev_max_pos) >= 8
 
 
