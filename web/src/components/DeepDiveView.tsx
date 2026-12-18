@@ -348,7 +348,12 @@ export function DeepDiveView({
                       }
                     />
                     <YAxis tick={{ fill: pal.tick, fontSize: 11 }} />
-                    <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                      itemStyle={{ color: pal.tooltipText }}
+                      labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                      cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                    />
                     <ReferenceLine y={0} stroke={pal.refLine} />
                     <Bar dataKey="expected_ret_pct" name="Expected Move %">
                       {detail.report.model_breakdown.map((entry, idx) => (
@@ -403,7 +408,12 @@ export function DeepDiveView({
                         <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                         <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
                         <YAxis type="category" dataKey="label" width={180} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
-                        <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                        <Tooltip
+                      contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                      itemStyle={{ color: pal.tooltipText }}
+                      labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                      cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                    />
                         <ReferenceLine x={0} stroke={pal.refLine} />
                         <Bar dataKey="shap_impact" name="SHAP Impact">
                           {[...detail.drivers].reverse().map((d, idx) => (

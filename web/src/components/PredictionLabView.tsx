@@ -103,7 +103,12 @@ export function PredictionLabView({ horizon }: Props) {
                     <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                     <XAxis dataKey="bin" stroke={pal.tick} />
                     <YAxis stroke={pal.tick} domain={[0, 100]} unit="%" />
-                    <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                      itemStyle={{ color: pal.tooltipText }}
+                      labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                      cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                    />
                     <Legend />
                     <Line type="monotone" dataKey="mean_pred_prob" name="Predicted Prob %" stroke={pal.accent} strokeWidth={2} />
                     <Line type="monotone" dataKey="actual_freq" name="Actual Up Freq %" stroke={pal.green} strokeWidth={2} />

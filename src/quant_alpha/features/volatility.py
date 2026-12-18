@@ -37,7 +37,8 @@ def _rolling_causal_garch(
     except ImportError:
         return ewma_vol
 
-    r_clean = returns.fillna(0.0).astype(float)
+    # Winsorize extreme corporate-action / unadjusted split spikes before GARCH variance updates
+    r_clean = returns.fillna(0.0).astype(float).clip(-0.25, 0.25)
     r_pct = r_clean * 100.0
     n = len(r_pct)
     garch_ann = pd.Series(np.nan, index=returns.index, dtype=float)
@@ -88,6 +89,7 @@ def compute_volatility_features(df: pd.DataFrame, bars_per_year: int = 252) -> p
 
     # Exact content-addressed cache avoids re-fitting GARCH on identical OHLCV histories
     hasher = hashlib.blake2b(digest_size=12)
+    hasher.update(b"v2-winsorized")
     hasher.update(str(bars_per_year).encode("ascii"))
     hasher.update(str(len(df)).encode("ascii"))
     hasher.update(str(df.index[-1]).encode("utf-8"))

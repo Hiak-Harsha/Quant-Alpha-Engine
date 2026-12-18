@@ -670,7 +670,12 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
                       <YAxis type="number" dataKey="actual_asset_ret_pct" name="Actual %" tick={{ fill: pal.tick, fontSize: 11 }} />
                       <ReferenceLine x={0} stroke={pal.refLine} />
                       <ReferenceLine y={0} stroke={pal.refLine} />
-                      <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                        itemStyle={{ color: pal.tooltipText }}
+                        labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                        cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                      />
                       <Scatter name="Settled Predictions" data={corr.points} fill={pal.accent} />
                     </ScatterChart>
                   </ResponsiveContainer>

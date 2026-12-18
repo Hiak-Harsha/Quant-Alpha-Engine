@@ -129,7 +129,12 @@ export function BacktestView({ horizon }: Props) {
                 <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                 <XAxis dataKey="date" tick={{ fill: pal.tick, fontSize: 11 }} minTickGap={30} />
                 <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `${v.toFixed(2)}x`} tick={{ fill: pal.tick, fontSize: 11 }} />
-                <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                  itemStyle={{ color: pal.tooltipText }}
+                  labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                  cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 {eqKeys.slice(0, 6).map((k, idx) => (
                   <Line key={k} type="monotone" dataKey={k} stroke={pal.series[idx % pal.series.length]} dot={false} strokeWidth={2} />
@@ -149,7 +154,12 @@ export function BacktestView({ horizon }: Props) {
                 <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                 <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
                 <YAxis type="category" dataKey="label" width={185} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
-                <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                  itemStyle={{ color: pal.tooltipText }}
+                  labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                  cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                />
                 <Bar dataKey="mean_abs_shap" fill={pal.accent} name="Mean |SHAP|" />
               </BarChart>
             </ResponsiveContainer>
