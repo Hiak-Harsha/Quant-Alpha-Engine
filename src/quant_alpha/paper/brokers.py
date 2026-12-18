@@ -422,7 +422,7 @@ def execute_broker_api_order(
     return False, f"Live REST routing for '{prof.display_name}' requires its SDK/gateway; use local simulator or Alpaca/Zerodha/Upstox."
 
 
-def fetch_groww_account_snapshot() -> Dict[str, object]:
+def fetch_groww_account_snapshot(*, _allow_auto_totp: bool = True) -> Dict[str, object]:
     """Fetch live Groww margins, holdings, and positions using GROWW_ACCESS_TOKEN."""
     import json
     import urllib.error
@@ -464,6 +464,10 @@ def fetch_groww_account_snapshot() -> Dict[str, object]:
             errors.append(f"{key}: {exc}")
 
     if errors:
+        if _allow_auto_totp and os.getenv("GROWW_TOTP_SECRET", "").strip():
+            ok, _ = exchange_groww_totp_token()
+            if ok:
+                return fetch_groww_account_snapshot(_allow_auto_totp=False)
         out["connected"] = False
         out["error"] = " | ".join(errors)
     return out
@@ -495,13 +499,22 @@ def _upsert_env_vars(updates: Dict[str, str]) -> None:
 
 
 def exchange_groww_totp_token(
-    totp_code: str,
+    totp_code: Optional[str] = None,
     api_key: Optional[str] = None,
+    totp_secret: Optional[str] = None,
 ) -> Tuple[bool, str]:
-    """Exchange a Groww `auth-totp` API key + 6-digit TOTP for a live session Access Token."""
+    """Exchange a Groww `auth-totp` API key + 6-digit TOTP (or GROWW_TOTP_SECRET) for a live session Access Token."""
+    secret = (totp_secret or os.getenv("GROWW_TOTP_SECRET") or "").strip()
     code = str(totp_code or "").strip()
+    if not code and secret:
+        try:
+            import pyotp
+
+            code = pyotp.TOTP(secret).now()
+        except Exception as exc:
+            return False, f"Failed generating TOTP from GROWW_TOTP_SECRET: {exc}"
     if not code.isdigit() or len(code) != 6:
-        return False, "TOTP must be a 6-digit numeric code."
+        return False, "TOTP must be a 6-digit numeric code (or set GROWW_TOTP_SECRET)."
 
     raw_key = (api_key or os.getenv("GROWW_API_KEY") or os.getenv("GROWW_ACCESS_TOKEN") or "").strip()
     if not raw_key:
@@ -521,9 +534,15 @@ def exchange_groww_totp_token(
         return False, "Groww API did not return a valid session token."
 
     env_updates: Dict[str, str] = {"GROWW_ACCESS_TOKEN": session_token}
-    if not os.getenv("GROWW_API_KEY", "").strip():
+    if api_key and api_key.strip():
+        os.environ["GROWW_API_KEY"] = api_key.strip()
+        env_updates["GROWW_API_KEY"] = api_key.strip()
+    elif not os.getenv("GROWW_API_KEY", "").strip():
         os.environ["GROWW_API_KEY"] = raw_key
         env_updates["GROWW_API_KEY"] = raw_key
+    if totp_secret and totp_secret.strip():
+        os.environ["GROWW_TOTP_SECRET"] = totp_secret.strip()
+        env_updates["GROWW_TOTP_SECRET"] = totp_secret.strip()
     os.environ["GROWW_ACCESS_TOKEN"] = session_token
     _upsert_env_vars(env_updates)
     return True, "Groww session Access Token activated."

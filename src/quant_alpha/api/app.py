@@ -219,8 +219,9 @@ class AccountRequest(BaseModel):
 
 
 class GrowwTotpRequest(BaseModel):
-    totp: str = Field(..., min_length=6, max_length=6)
+    totp: Optional[str] = Field(default=None, min_length=6, max_length=6)
     api_key: Optional[str] = None
+    totp_secret: Optional[str] = None
 
 
 def _load_project_env() -> None:
@@ -842,7 +843,11 @@ def create_app() -> FastAPI:
 
     @api.post("/api/v1/paper/groww/exchange-totp")
     def api_paper_groww_exchange_totp(req: GrowwTotpRequest) -> Dict[str, Any]:
-        ok, msg = exchange_groww_totp_token(req.totp, api_key=req.api_key)
+        ok, msg = exchange_groww_totp_token(
+            req.totp,
+            api_key=req.api_key,
+            totp_secret=req.totp_secret,
+        )
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return _clean_value({**fetch_groww_account_snapshot(), "message": msg})
