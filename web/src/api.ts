@@ -171,6 +171,18 @@ export const api = {
       holdings: Array<Record<string, unknown>>;
       positions: Array<Record<string, unknown>>;
     }>("/api/v1/paper/groww/live"),
+  exchangeGrowwTotp: (totp: string) =>
+    reqJson<{
+      connected: boolean;
+      error: string | null;
+      margins: Record<string, unknown>;
+      holdings: Array<Record<string, unknown>>;
+      positions: Array<Record<string, unknown>>;
+      message?: string;
+    }>("/api/v1/paper/groww/exchange-totp", {
+      method: "POST",
+      body: JSON.stringify({ totp }),
+    }),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,

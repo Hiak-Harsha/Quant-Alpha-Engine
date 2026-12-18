@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 
 from quant_alpha.paper.costs import FeeSchedule, classify_fee_instrument
 
@@ -467,3 +467,63 @@ def fetch_groww_account_snapshot() -> Dict[str, object]:
         out["connected"] = False
         out["error"] = " | ".join(errors)
     return out
+
+
+def _upsert_env_vars(updates: Dict[str, str]) -> None:
+    """Safely update or append key=value pairs in the project .env file if it exists."""
+    from pathlib import Path
+
+    env_path = Path(__file__).resolve().parents[3] / ".env"
+    if not env_path.exists():
+        return
+    lines = env_path.read_text(encoding="utf-8").splitlines()
+    remaining = dict(updates)
+    new_lines: List[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            new_lines.append(line)
+            continue
+        k = line.split("=", 1)[0].strip()
+        if k in remaining:
+            new_lines.append(f"{k}={remaining.pop(k)}")
+        else:
+            new_lines.append(line)
+    for k, v in remaining.items():
+        new_lines.append(f"{k}={v}")
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def exchange_groww_totp_token(
+    totp_code: str,
+    api_key: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Exchange a Groww `auth-totp` API key + 6-digit TOTP for a live session Access Token."""
+    code = str(totp_code or "").strip()
+    if not code.isdigit() or len(code) != 6:
+        return False, "TOTP must be a 6-digit numeric code."
+
+    raw_key = (api_key or os.getenv("GROWW_API_KEY") or os.getenv("GROWW_ACCESS_TOKEN") or "").strip()
+    if not raw_key:
+        return False, "Neither GROWW_API_KEY nor GROWW_ACCESS_TOKEN is set in .env."
+
+    try:
+        from growwapi import GrowwAPI
+    except Exception as exc:
+        return False, f"growwapi package is unavailable: {exc}"
+
+    try:
+        session_token = GrowwAPI.get_access_token(api_key=raw_key, totp=code)
+    except Exception as exc:
+        return False, f"Groww TOTP exchange failed: {exc}"
+
+    if not session_token or not isinstance(session_token, str):
+        return False, "Groww API did not return a valid session token."
+
+    env_updates: Dict[str, str] = {"GROWW_ACCESS_TOKEN": session_token}
+    if not os.getenv("GROWW_API_KEY", "").strip():
+        os.environ["GROWW_API_KEY"] = raw_key
+        env_updates["GROWW_API_KEY"] = raw_key
+    os.environ["GROWW_ACCESS_TOKEN"] = session_token
+    _upsert_env_vars(env_updates)
+    return True, "Groww session Access Token activated."

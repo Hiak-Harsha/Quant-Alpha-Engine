@@ -40,7 +40,12 @@ from quant_alpha.features.sentiment import score_news_dataframe
 from quant_alpha.markets import INDIA_MARKET, US_MARKET
 from quant_alpha.models.ensemble import load_ensemble_artifacts
 from quant_alpha.models.registry import ModelRegistry
-from quant_alpha.paper.brokers import execute_broker_api_order, fetch_groww_account_snapshot, list_brokers_status
+from quant_alpha.paper.brokers import (
+    exchange_groww_totp_token,
+    execute_broker_api_order,
+    fetch_groww_account_snapshot,
+    list_brokers_status,
+)
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE
 from quant_alpha.paper.ledger import PaperLedger, log_paper_signals
 from quant_alpha.paper.simulator import PaperBrokerSimulator, compute_prediction_market_correlation
@@ -211,6 +216,11 @@ class AccountRequest(BaseModel):
     account_id: Optional[str] = None
     owner_name: str
     starting_cash: float = Field(default=100000.0, ge=1000.0)
+
+
+class GrowwTotpRequest(BaseModel):
+    totp: str = Field(..., min_length=6, max_length=6)
+    api_key: Optional[str] = None
 
 
 def _load_project_env() -> None:
@@ -829,6 +839,13 @@ def create_app() -> FastAPI:
     @api.get("/api/v1/paper/groww/live")
     def api_paper_groww_live() -> Dict[str, Any]:
         return _clean_value(fetch_groww_account_snapshot())
+
+    @api.post("/api/v1/paper/groww/exchange-totp")
+    def api_paper_groww_exchange_totp(req: GrowwTotpRequest) -> Dict[str, Any]:
+        ok, msg = exchange_groww_totp_token(req.totp, api_key=req.api_key)
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return _clean_value({**fetch_groww_account_snapshot(), "message": msg})
 
     @api.get("/api/v1/markets/status")
     def api_v1_markets_status() -> Dict[str, Any]:

@@ -64,6 +64,8 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
     holdings: Array<Record<string, unknown>>;
     positions: Array<Record<string, unknown>>;
   } | null>(null);
+  const [totpCode, setTotpCode] = useState<string>("");
+  const [totpBusy, setTotpBusy] = useState<boolean>(false);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
   const [applySlippage, setApplySlippage] = useState<boolean>(true);
@@ -73,6 +75,37 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   const activeAcc = accounts.find((a) => a.account_id === accountId);
   const ccy = (activeAcc as { currency?: string } | undefined)?.currency === "USD" || accountId === "us_usd_desk" ? "$" : "₹";
+
+  async function handleExchangeGrowwTotp() {
+    const clean = totpCode.replace(/\D/g, "").slice(0, 6);
+    if (clean.length !== 6) {
+      setErrMsg("Enter the 6-digit TOTP code from your authenticator app.");
+      return;
+    }
+    setTotpBusy(true);
+    setErrMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await api.exchangeGrowwTotp(clean);
+      setGrowwLive({
+        connected: res.connected,
+        error: res.error,
+        margins: res.margins,
+        holdings: res.holdings,
+        positions: res.positions,
+      });
+      setTotpCode("");
+      if (res.connected) {
+        setStatusMsg(res.message || "Groww live session connected.");
+      } else if (res.error) {
+        setErrMsg(`Groww session activated, but profile check returned: ${res.error}`);
+      }
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Groww TOTP exchange failed");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -279,8 +312,29 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
             </span>
           </div>
           {growwLive.error ? (
-            <div style={{ fontSize: "0.82rem", marginTop: "0.3rem" }}>
-              Groww API returned <strong>HTTP 403 (Access Forbidden)</strong>. Your current token in <code>.env</code> is an <code>auth-totp</code> key — exchange it for a Groww session Access Token (via Groww Trading API TOTP flow) and authorize your IP, then update <code>GROWW_ACCESS_TOKEN</code> in <code>.env</code> and restart the server.
+            <div style={{ fontSize: "0.82rem", marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <div>
+                Groww API returned <strong>{growwLive.error}</strong>. Enter your current 6-digit Groww TOTP below to exchange your <code>auth-totp</code> key for a live session Access Token (also saved to <code>.env</code>).
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="6-digit TOTP"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  style={{ width: "140px" }}
+                />
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={totpBusy || totpCode.length !== 6}
+                  onClick={handleExchangeGrowwTotp}
+                >
+                  {totpBusy ? "Connecting..." : "Exchange & Connect"}
+                </button>
+              </div>
             </div>
           ) : (
             <div style={{ fontSize: "0.82rem", marginTop: "0.3rem" }}>

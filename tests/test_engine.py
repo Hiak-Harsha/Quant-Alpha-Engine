@@ -1173,6 +1173,45 @@ def test_hft_microstructure_features_and_hist_gbdt() -> None:
     assert clf.predict_proba(X).shape == (len(X), 2)
 
 
+def test_brokers_groww_totp_exchange_and_api_endpoint(monkeypatch) -> None:
+    import os
+    import sys
+
+    from fastapi.testclient import TestClient
+    from growwapi import GrowwAPI
+
+    from quant_alpha.api.app import app
+    from quant_alpha.paper import brokers
+
+    # Reject malformed TOTP cleanly
+    ok_bad, msg_bad = brokers.exchange_groww_totp_token("12ab")
+    assert not ok_bad
+    assert "6-digit" in msg_bad
+
+    monkeypatch.setenv("GROWW_ACCESS_TOKEN", "auth_totp_dummy_key")
+    monkeypatch.delenv("GROWW_API_KEY", raising=False)
+    monkeypatch.setattr(brokers, "_upsert_env_vars", lambda updates: None)
+    monkeypatch.setattr(GrowwAPI, "get_access_token", staticmethod(lambda api_key, totp=None, secret=None: "session_tok_123"))
+
+    ok, msg = brokers.exchange_groww_totp_token("123456")
+    assert ok, msg
+    assert os.environ["GROWW_API_KEY"] == "auth_totp_dummy_key"
+    assert os.environ["GROWW_ACCESS_TOKEN"] == "session_tok_123"
+
+    client = TestClient(app)
+    app_mod = sys.modules["quant_alpha.api.app"]
+    monkeypatch.setattr(
+        app_mod,
+        "fetch_groww_account_snapshot",
+        lambda: {"connected": True, "error": None, "margins": {"cash": 50000}, "holdings": [], "positions": []},
+    )
+    resp = client.post("/api/v1/paper/groww/exchange-totp", json={"totp": "123456"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["connected"] is True
+    assert body["margins"] == {"cash": 50000}
+
+
 
 
 
