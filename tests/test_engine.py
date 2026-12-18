@@ -1101,7 +1101,7 @@ def test_brokers_profiles_mis_cnc_and_auto_sl_tp_triggers(tmp_path) -> None:
 
     brokers = list_brokers_status()
     ids = {b["broker_id"] for b in brokers}
-    assert {"zerodha", "upstox", "angelone", "alpaca", "ibkr", "simulated"}.issubset(ids)
+    assert {"groww", "zerodha", "upstox", "angelone", "alpaca", "ibkr", "simulated"}.issubset(ids)
 
     cnc_fee = compute_broker_order_fees("RELIANCE.NS", "SELL", 10, 25000.0, broker_id="zerodha", product_type="CNC")
     mis_fee = compute_broker_order_fees("RELIANCE.NS", "SELL", 10, 25000.0, broker_id="zerodha", product_type="MIS")

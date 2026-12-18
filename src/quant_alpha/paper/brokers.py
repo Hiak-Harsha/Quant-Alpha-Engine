@@ -30,6 +30,22 @@ class BrokerProfile:
 
 
 BROKER_PROFILES: Dict[str, BrokerProfile] = {
+    "groww": BrokerProfile(
+        broker_id="groww",
+        display_name="Groww Trade API (India NSE/BSE)",
+        markets=("INDIA",),
+        currency="INR",
+        cnc_brokerage_rate=0.001,
+        cnc_flat_cap=20.0,
+        mis_brokerage_rate=0.001,
+        mis_flat_cap=20.0,
+        mis_leverage=5.0,
+        us_per_share_fee=0.0,
+        us_min_fee=0.0,
+        us_flat_zero=False,
+        env_key_names=("GROWW_ACCESS_TOKEN",),
+        notes="Groww Trade API v1 (Rs 20 cap / 0.1% equity CNC & MIS, 5x intraday margin); statutory STT/Stamp/NSE/SEBI/GST/DP.",
+    ),
     "zerodha": BrokerProfile(
         broker_id="zerodha",
         display_name="Zerodha Kite (India NSE/BSE)",
@@ -328,6 +344,47 @@ def execute_broker_api_order(
             return False, f"Zerodha Kite error ({exc.code}): {exc.read().decode('utf-8', errors='ignore')}"
         except Exception as exc:
             return False, f"Zerodha Kite connection error: {exc}"
+
+    if bid == "groww":
+        token = os.environ["GROWW_ACCESS_TOKEN"].strip()
+        exchange = "BSE" if ticker.upper().endswith(".BO") else "NSE"
+        tradingsymbol = ticker.upper().replace(".NS", "").replace(".BO", "")
+        otype_map = {"MARKET": "MARKET", "LIMIT": "LIMIT", "STOP": "SL", "BRACKET": "MARKET"}
+        payload_g: Dict[str, object] = {
+            "trading_symbol": tradingsymbol,
+            "quantity": int(qty),
+            "validity": "DAY",
+            "exchange": exchange,
+            "segment": "CASH",
+            "product": product_type.upper(),
+            "order_type": otype_map.get(otype_u, "MARKET"),
+            "transaction_type": side_u,
+            "order_reference_id": f"qa-{tradingsymbol[:8]}-{int(qty)}",
+        }
+        if otype_u == "LIMIT" and limit_price:
+            payload_g["price"] = float(limit_price)
+        if otype_u == "STOP" and stop_price:
+            payload_g["trigger_price"] = float(stop_price)
+        req = urllib.request.Request(
+            "https://api.groww.in/v1/order/create",
+            data=json.dumps(payload_g).encode("utf-8"),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-API-VERSION": "1.0",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                oid = (data.get("payload") or {}).get("groww_order_id")
+                return True, f"Groww Order Placed: groww_order_id={oid}"
+        except urllib.error.HTTPError as exc:
+            return False, f"Groww API error ({exc.code}): {exc.read().decode('utf-8', errors='ignore')}"
+        except Exception as exc:
+            return False, f"Groww connection error: {exc}"
 
     if bid == "upstox":
         token = os.environ["UPSTOX_ACCESS_TOKEN"].strip()
