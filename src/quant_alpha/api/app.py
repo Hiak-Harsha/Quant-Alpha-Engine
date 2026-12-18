@@ -40,7 +40,7 @@ from quant_alpha.features.sentiment import score_news_dataframe
 from quant_alpha.markets import INDIA_MARKET, US_MARKET
 from quant_alpha.models.ensemble import load_ensemble_artifacts
 from quant_alpha.models.registry import ModelRegistry
-from quant_alpha.paper.brokers import execute_broker_api_order, list_brokers_status
+from quant_alpha.paper.brokers import execute_broker_api_order, fetch_groww_account_snapshot, list_brokers_status
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE
 from quant_alpha.paper.ledger import PaperLedger, log_paper_signals
 from quant_alpha.paper.simulator import PaperBrokerSimulator, compute_prediction_market_correlation
@@ -825,6 +825,10 @@ def create_app() -> FastAPI:
     @api.get("/api/v1/paper/brokers")
     def api_paper_brokers() -> Dict[str, Any]:
         return {"brokers": list_brokers_status()}
+
+    @api.get("/api/v1/paper/groww/live")
+    def api_paper_groww_live() -> Dict[str, Any]:
+        return _clean_value(fetch_groww_account_snapshot())
 
     @api.get("/api/v1/markets/status")
     def api_v1_markets_status() -> Dict[str, Any]:

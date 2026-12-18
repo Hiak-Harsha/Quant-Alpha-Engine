@@ -163,6 +163,14 @@ export const api = {
         notes: string;
       }>;
     }>("/api/v1/paper/brokers"),
+  getGrowwLive: () =>
+    reqJson<{
+      connected: boolean;
+      error: string | null;
+      margins: Record<string, unknown>;
+      holdings: Array<Record<string, unknown>>;
+      positions: Array<Record<string, unknown>>;
+    }>("/api/v1/paper/groww/live"),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,

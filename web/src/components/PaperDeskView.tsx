@@ -57,6 +57,13 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
       notes: string;
     }>
   >([]);
+  const [growwLive, setGrowwLive] = useState<{
+    connected: boolean;
+    error: string | null;
+    margins: Record<string, unknown>;
+    holdings: Array<Record<string, unknown>>;
+    positions: Array<Record<string, unknown>>;
+  } | null>(null);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
   const [applySlippage, setApplySlippage] = useState<boolean>(true);
@@ -86,16 +93,18 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   const reloadDesk = async (acc = accountId) => {
     try {
-      const [accRes, portRes, corrRes, brokRes] = await Promise.all([
+      const [accRes, portRes, corrRes, brokRes, growwRes] = await Promise.all([
         api.listAccounts(),
         api.getPortfolio(acc, horizon, universe),
         api.getCorrelation(),
         api.getPaperBrokers(),
+        api.getGrowwLive().catch(() => null),
       ]);
       setAccounts(accRes.accounts);
       setPortfolio(portRes);
       setCorr(corrRes);
       setBrokers(brokRes.brokers ?? []);
+      setGrowwLive(growwRes);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "Failed loading paper desk");
     }
@@ -254,6 +263,30 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
       {errMsg && (
         <div className="banner-warn" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <ShieldAlert size={17} color="var(--amber)" /> {errMsg}
+        </div>
+      )}
+
+      {/* Live Groww Account Profile Status */}
+      {brokerId === "groww" && growwLive && (
+        <div className={growwLive.connected ? "banner-ok" : "banner-warn"}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+            <strong>
+              Groww Live Profile: {growwLive.connected ? "CONNECTED" : "AUTH / TOKEN CHECK REQUIRED"}
+            </strong>
+            <span className="badge badge-neut">
+              Holdings: {Array.isArray(growwLive.holdings) ? growwLive.holdings.length : 0} | Positions:{" "}
+              {Array.isArray(growwLive.positions) ? growwLive.positions.length : 0}
+            </span>
+          </div>
+          {growwLive.error ? (
+            <div style={{ fontSize: "0.82rem", marginTop: "0.3rem" }}>
+              {growwLive.error} — Ensure your Groww token is an active Trading API session access token (not an unexchanged `auth-totp` key) and your IP is authorized.
+            </div>
+          ) : (
+            <div style={{ fontSize: "0.82rem", marginTop: "0.3rem" }}>
+              Live Groww Margins: {JSON.stringify(growwLive.margins)}
+            </div>
+          )}
         </div>
       )}
 

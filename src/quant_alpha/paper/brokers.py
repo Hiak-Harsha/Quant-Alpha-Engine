@@ -420,3 +420,50 @@ def execute_broker_api_order(
             return False, f"Upstox connection error: {exc}"
 
     return False, f"Live REST routing for '{prof.display_name}' requires its SDK/gateway; use local simulator or Alpaca/Zerodha/Upstox."
+
+
+def fetch_groww_account_snapshot() -> Dict[str, object]:
+    """Fetch live Groww margins, holdings, and positions using GROWW_ACCESS_TOKEN."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    token = os.getenv("GROWW_ACCESS_TOKEN", "").strip()
+    if not token:
+        return {
+            "connected": False,
+            "error": "GROWW_ACCESS_TOKEN is not set in .env.",
+            "margins": {},
+            "holdings": [],
+            "positions": [],
+        }
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-API-VERSION": "1.0",
+        "Accept": "application/json",
+    }
+    endpoints = {
+        "margins": "https://api.groww.in/v1/margins/detail/user",
+        "holdings": "https://api.groww.in/v1/holdings/user",
+        "positions": "https://api.groww.in/v1/positions/user",
+    }
+    out: Dict[str, object] = {"connected": True, "error": None, "margins": {}, "holdings": [], "positions": []}
+    errors: List[str] = []
+
+    for key, url in endpoints.items():
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                payload = data.get("payload") if isinstance(data, dict) else data
+                out[key] = payload if payload is not None else data
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="ignore")
+            errors.append(f"{key}: HTTP {exc.code} {body[:180]}")
+        except Exception as exc:
+            errors.append(f"{key}: {exc}")
+
+    if errors:
+        out["connected"] = False
+        out["error"] = " | ".join(errors)
+    return out
