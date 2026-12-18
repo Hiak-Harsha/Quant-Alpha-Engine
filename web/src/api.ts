@@ -171,7 +171,7 @@ export const api = {
       holdings: Array<Record<string, unknown>>;
       positions: Array<Record<string, unknown>>;
     }>("/api/v1/paper/groww/live"),
-  exchangeGrowwTotp: (totp: string) =>
+  exchangeGrowwTotp: (payload: { totp?: string; api_key?: string; totp_secret?: string }) =>
     reqJson<{
       connected: boolean;
       error: string | null;
@@ -181,7 +181,7 @@ export const api = {
       message?: string;
     }>("/api/v1/paper/groww/exchange-totp", {
       method: "POST",
-      body: JSON.stringify({ totp }),
+      body: JSON.stringify(payload),
     }),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(

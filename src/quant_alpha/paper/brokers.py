@@ -474,13 +474,11 @@ def fetch_groww_account_snapshot(*, _allow_auto_totp: bool = True) -> Dict[str, 
 
 
 def _upsert_env_vars(updates: Dict[str, str]) -> None:
-    """Safely update or append key=value pairs in the project .env file if it exists."""
+    """Safely update or append key=value pairs in the project .env file (creating it if absent)."""
     from pathlib import Path
 
     env_path = Path(__file__).resolve().parents[3] / ".env"
-    if not env_path.exists():
-        return
-    lines = env_path.read_text(encoding="utf-8").splitlines()
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     remaining = dict(updates)
     new_lines: List[str] = []
     for line in lines:

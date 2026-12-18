@@ -65,6 +65,8 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
     positions: Array<Record<string, unknown>>;
   } | null>(null);
   const [totpCode, setTotpCode] = useState<string>("");
+  const [growwApiKeyInput, setGrowwApiKeyInput] = useState<string>("");
+  const [growwTotpSecretInput, setGrowwTotpSecretInput] = useState<string>("");
   const [totpBusy, setTotpBusy] = useState<boolean>(false);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
@@ -78,15 +80,21 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   async function handleExchangeGrowwTotp() {
     const clean = totpCode.replace(/\D/g, "").slice(0, 6);
-    if (clean.length !== 6) {
-      setErrMsg("Enter the 6-digit TOTP code from your authenticator app.");
+    const cleanSecret = growwTotpSecretInput.trim();
+    const cleanApiKey = growwApiKeyInput.trim();
+    if (clean.length !== 6 && !cleanSecret) {
+      setErrMsg("Enter your 6-digit TOTP code or your TOTP Secret.");
       return;
     }
     setTotpBusy(true);
     setErrMsg(null);
     setStatusMsg(null);
     try {
-      const res = await api.exchangeGrowwTotp(clean);
+      const res = await api.exchangeGrowwTotp({
+        ...(clean.length === 6 ? { totp: clean } : {}),
+        ...(cleanApiKey ? { api_key: cleanApiKey } : {}),
+        ...(cleanSecret ? { totp_secret: cleanSecret } : {}),
+      });
       setGrowwLive({
         connected: res.connected,
         error: res.error,
@@ -95,6 +103,8 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
         positions: res.positions,
       });
       setTotpCode("");
+      setGrowwApiKeyInput("");
+      setGrowwTotpSecretInput("");
       if (res.connected) {
         setStatusMsg(res.message || "Groww live session connected.");
       } else if (res.error) {
@@ -314,9 +324,16 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
           {growwLive.error ? (
             <div style={{ fontSize: "0.82rem", marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <div>
-                Groww API returned <strong>{growwLive.error}</strong>. Enter your current 6-digit Groww TOTP below to exchange your <code>auth-totp</code> key for a live session Access Token (also saved to <code>.env</code>).
+                Groww API returned <strong>{growwLive.error}</strong>. Enter your own Groww credentials below (saved locally to your gitignored <code>.env</code>) to activate a live session:
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <input
+                  type="password"
+                  placeholder="Groww API Key / auth-totp (optional if in .env)"
+                  value={growwApiKeyInput}
+                  onChange={(e) => setGrowwApiKeyInput(e.target.value)}
+                  style={{ minWidth: "240px", flex: "1 1 240px" }}
+                />
                 <input
                   type="text"
                   inputMode="numeric"
@@ -324,12 +341,19 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
                   placeholder="6-digit TOTP"
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  style={{ width: "140px" }}
+                  style={{ width: "130px" }}
+                />
+                <input
+                  type="password"
+                  placeholder="or TOTP Secret (auto-refresh)"
+                  value={growwTotpSecretInput}
+                  onChange={(e) => setGrowwTotpSecretInput(e.target.value)}
+                  style={{ minWidth: "200px", flex: "1 1 200px" }}
                 />
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={totpBusy || totpCode.length !== 6}
+                  disabled={totpBusy || (totpCode.length !== 6 && !growwTotpSecretInput.trim())}
                   onClick={handleExchangeGrowwTotp}
                 >
                   {totpBusy ? "Connecting..." : "Exchange & Connect"}
