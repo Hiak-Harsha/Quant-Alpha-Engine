@@ -80,6 +80,7 @@ export function DeepDiveView({
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setDetail(null);
     setHorizonsMatrix([]);
     api
       .getAssetDetail(ticker, horizon, universe, capital)
@@ -168,9 +169,13 @@ export function DeepDiveView({
       </div>
 
       {error && <div className="banner-warn">{error}</div>}
-      {loading && !detail && <div className="panel">Loading deep-dive forecast &amp; SHAP drivers for {ticker}...</div>}
+      {loading && (
+        <div className="panel">
+          Loading live forecast, OHLCV chart &amp; SHAP drivers for <strong>{ticker}</strong>...
+        </div>
+      )}
 
-      {detail && (
+      {detail && detail.report.ticker === ticker && (
         <>
           <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: "0.7rem" }}>
             Closed Bar Used: <strong style={{ color: "var(--text-strong)" }}>{detail.report.as_of_timestamp}</strong> | Horizon:{" "}

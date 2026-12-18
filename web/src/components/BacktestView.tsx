@@ -30,6 +30,7 @@ export function BacktestView({ horizon }: Props) {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setData(null);
     api
       .getBacktest(horizon)
       .then((res) => {
@@ -46,7 +47,7 @@ export function BacktestView({ horizon }: Props) {
     };
   }, [horizon]);
 
-  if (loading && !data) return <div className="panel">Loading out-of-sample walk-forward proof...</div>;
+  if (loading && !data) return <div className="panel">Loading out-of-sample walk-forward proof for {horizon}...</div>;
   if (error) return <div className="banner-warn">{error}</div>;
   if (!data) return null;
 
