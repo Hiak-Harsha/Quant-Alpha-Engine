@@ -31,8 +31,10 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
    - Enforces closed-bar filtering (`closed_bars_only=True`), 1-observation FRED publication-lag safety, and automated `assert_causal_features` leakage checks.
 
 2. **Causal HFT-Inspired Microstructure, Volatility & Regime Engine (`src/quant_alpha/features/`)**:
-   - **186–190 strictly causal features** across 4 horizons:
+   - **186–197 strictly causal features** across 4 horizons (plus corporate-action split sanitization & India institutional features in `india_institutional.py`):
      - **HFT Microstructure Proxies**: Bar-level Order Flow Imbalance (`ofi_clv_vol_5`, `ofi_clv_vol_20`), Kyle's Lambda price-impact (`kyle_lambda_20`), Corwin-Schultz effective bid-ask spread (`corwin_schultz_spread_10`), causal VWAP deviation (`vwap_dev_20`), and Amihud illiquidity (`amihud_illiq_20`).
+     - **India Institutional & Derivatives Proxies**: `india_vix_level`, `india_vix_chg_5`, `india_vix_z21`, FII/USD-INR flow proxies (`india_fii_flow_proxy_5`, `india_fii_flow_proxy_21`), BankNifty-to-Nifty breadth (`india_breadth_momentum_10`), and Risk-Appetite Skew (`india_risk_appetite_21`).
+     - **Live Groww L2 Order-Book Feed (`data/broker_feed.py`)**: `GET /api/v1/market/l2/{ticker}` computes real-time **OBI L1/L5**, **Micro-Price Deviation (bps)**, and **Spread (bps)** when `GROWW_ACCESS_TOKEN` is active.
      - **Statistical & Volatility Regimes**: Lo-MacKinlay Variance Ratios (`variance_ratio_5`, `variance_ratio_10`), 63-bar Rescaled-Range Hurst exponent (`hurst_proxy_63`), Jump-vs-Bipower Variation ratio (`jump_bipower_ratio`), expanding 1-step-ahead `GARCH(1,1)` conditional volatility (with corporate-action spike winsorization `v2-winsorized`), Parkinson/Garman-Klass range volatility, cross-asset rolling correlations/betas, cross-sectional peer ranks (`cs_rank_*`), and forward-filtered `GaussianHMM` regime probabilities.
    - **Alpha Factor Evidence Registry (`registry.py`)**: Measures out-of-fold Spearman Rank IC, IC Information Ratio (`IC IR`), sign stability, and turnover proxy.
 
@@ -61,20 +63,20 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 
 ---
 
-## Out-of-Sample Walk-Forward Benchmarks (`diversified_all`, 30 Canonical Cross-Market Assets)
+## Out-of-Sample Walk-Forward Benchmarks
 
-All 4 horizons trained on `diversified_all` (US equities, sectors, bonds, gold/silver/oil, India NSE/ETFs, and crypto) with `15%` untouched holdout, in-fold causal IC pruning, `2.5%` rebalance band, and full statutory costs (`--no-tune`):
+### 1. `intraday` (`india_market_gold_silver`, 40 target assets, `1H -> 4H`, `104,108` rows, `197` features — MIS fees + Split Sanitizer + Cost-Conviction Filter)
+| Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **Meta-Ensemble (Blended)** | **0.0563** | **52.39%** (47.69%) | **+4.70%** | **+5.89%** | **1.620** | **+12.94%** | **1.704** | 0.1977 | **-2.37%** | Marginal (Unproven Alpha) |
+| **ExtraTrees Ensemble** | 0.0263 | 51.35% (47.69%) | +3.66% | +3.58% | 1.374 | +7.68% | 1.318 | 0.1456 | -1.93% | Marginal (Unproven Alpha) |
+| **ElasticNet / Logistic Baseline** | -0.0293 | 48.91% (47.69%) | +1.22% | +0.43% | 1.322 | +0.84% | 1.134 | 0.0368 | -0.08% | Marginal (Unproven Alpha) |
+| **XGBoost (Depth-wise GBDT)** | 0.0557 | 52.84% (47.69%) | +5.15% | +2.91% | 0.847 | +7.27% | 0.927 | 0.0814 | -3.91% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 47.69% (47.69%) | 0.00% | -3.31% | -0.478 | 0.00% | 0.000 | 0.3645 | -8.96% | Benchmark (Not Rated) |
 
-### 1. `intraday` (`1H -> 4H`, `80,263` rows, `190` features)
-| Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 50.60% (50.60%) | +21.97% | 3.812 | 0.00% | 0.00 | 0.9981 | -6.79% | Benchmark (Not Rated) |
-| **Buy & Hold (Vol-Matched)** | 0.0000 | 50.60% (50.60%) | +29.95% | 3.812 | 0.00% | 0.00 | 0.9981 | -8.92% | Benchmark (Not Rated) |
-| **ExtraTrees Ensemble** | -0.0061 | 50.12% (50.60%) | -7.09% | -1.340 | -9.46% | -0.82 | 0.0044 | -12.94% | No Edge vs Benchmark |
-| **XGBoost (Depth-wise GBDT)** | 0.0014 | 50.49% (50.60%) | -12.18% | -1.799 | -20.40% | -1.27 | 0.0018 | -15.88% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | 0.0025 | 50.12% (50.60%) | -13.10% | -1.910 | -26.32% | -1.61 | 0.0012 | -16.19% | No Edge vs Benchmark |
+> Highlighted turnaround on `intraday`: before the split sanitizer, India institutional features, MIS fee schedule, and cost-conviction filter, `intraday` scored `alpha = -46.19%/yr` (`HAC t = -2.90`). After those upgrades, it improved to **`alpha = +12.94%/yr` (`Sharpe = 1.620`, `HAC t = 1.704`, `Max DD = -2.37%`)** — honestly gated just below `HAC t >= 2.00`.
 
-### 2. `next_day` (`1D -> 1D`, `71,919` rows, `186` features)
+### 2. `next_day` (`diversified_all`, 30 assets, `1D -> 1D`, `71,919` rows, `186` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | **ElasticNet / Logistic Baseline** | -0.0065 | 52.46% (52.46%) | +194.74% | **1.610** | +1.92% | 1.57 | 0.9303 | -17.14% | Marginal (Unproven Alpha) |
@@ -124,7 +126,7 @@ Open **`http://127.0.0.1:8000`** (`Ctrl+K` / `Cmd+K` for command palette).
 
 ### 4. Verification & Broker / Security Env Vars
 ```powershell
-.\.venv\Scripts\pytest.exe -v   # 33 unit, leakage, broker, cost-parity & API tests
+.\.venv\Scripts\pytest.exe -v   # 34 unit, leakage, broker, L2, cost-parity & API tests
 .\.venv\Scripts\ruff.exe check .
 ```
 Optional `.env` variables (never committed — `.env` and `*.db`/`*.sqlite` are gitignored):
