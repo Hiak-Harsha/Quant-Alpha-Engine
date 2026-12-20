@@ -1176,12 +1176,19 @@ def test_hft_microstructure_features_and_hist_gbdt() -> None:
 def test_brokers_groww_totp_exchange_and_api_endpoint(monkeypatch) -> None:
     import os
     import sys
+    import types
 
     from fastapi.testclient import TestClient
-    from growwapi import GrowwAPI
 
     from quant_alpha.api.app import app
     from quant_alpha.paper import brokers
+
+    fake_groww_cls = types.SimpleNamespace(
+        get_access_token=staticmethod(lambda api_key, totp=None, secret=None: "session_tok_123")
+    )
+    fake_groww_mod = types.ModuleType("growwapi")
+    fake_groww_mod.GrowwAPI = fake_groww_cls  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "growwapi", fake_groww_mod)
 
     # Reject malformed TOTP cleanly
     ok_bad, msg_bad = brokers.exchange_groww_totp_token("12ab")
@@ -1191,7 +1198,6 @@ def test_brokers_groww_totp_exchange_and_api_endpoint(monkeypatch) -> None:
     monkeypatch.setenv("GROWW_ACCESS_TOKEN", "auth_totp_dummy_key")
     monkeypatch.delenv("GROWW_API_KEY", raising=False)
     monkeypatch.setattr(brokers, "_upsert_env_vars", lambda updates: None)
-    monkeypatch.setattr(GrowwAPI, "get_access_token", staticmethod(lambda api_key, totp=None, secret=None: "session_tok_123"))
 
     ok, msg = brokers.exchange_groww_totp_token("123456")
     assert ok, msg
@@ -1279,6 +1285,75 @@ def test_hft_upgrades_split_sanitizer_l2_book_and_reconcile(tmp_path) -> None:
     )
     assert len(net_r) == 10
     assert np.isfinite(net_r.sum())
+
+
+def test_l2_history_option_chain_metrics_and_monitor(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+    from quant_alpha.data.broker_feed import get_recent_l2_snapshots, record_l2_snapshot
+    from quant_alpha.features.india_institutional import _compute_option_chain_metrics
+    from quant_alpha.paper.execution_daemon import EXECUTION_MONITOR
+
+    # 1. L2 SQLite persistence round-trip
+    db_file = tmp_path / "l2_test.db"
+    ok = record_l2_snapshot(
+        {
+            "connected": True,
+            "ticker": "GOLDBEES.NS",
+            "last_price": 103.5,
+            "best_bid": 103.4,
+            "best_ask": 103.6,
+            "mid_price": 103.5,
+            "micro_price": 103.52,
+            "spread_bps": 19.3,
+            "micro_price_dev_bps": 1.93,
+            "obi_l1": 0.2,
+            "obi_l5": 0.15,
+            "bid_depth_5_qty": 1200,
+            "ask_depth_5_qty": 880,
+            "volume": 50000,
+        },
+        db_path=db_file,
+    )
+    assert ok is True
+    rows = get_recent_l2_snapshots("GOLDBEES.NS", limit=10, db_path=db_file)
+    assert len(rows) == 1
+    assert rows[0]["obi_l5"] == 0.15
+
+    # 2. NSE Option Chain metrics computation (PCR, Max Pain, ATM IV skew)
+    oc = _compute_option_chain_metrics(
+        {
+            "underlyingValue": 24000.0,
+            "data": [
+                {
+                    "strikePrice": 23900,
+                    "CE": {"openInterest": 1000, "totalTradedVolume": 200, "impliedVolatility": 12.0},
+                    "PE": {"openInterest": 2500, "totalTradedVolume": 400, "impliedVolatility": 14.0},
+                },
+                {
+                    "strikePrice": 24000,
+                    "CE": {"openInterest": 2000, "totalTradedVolume": 500, "impliedVolatility": 11.5},
+                    "PE": {"openInterest": 2000, "totalTradedVolume": 500, "impliedVolatility": 13.0},
+                },
+                {
+                    "strikePrice": 24100,
+                    "CE": {"openInterest": 3000, "totalTradedVolume": 600, "impliedVolatility": 11.0},
+                    "PE": {"openInterest": 1500, "totalTradedVolume": 300, "impliedVolatility": 12.5},
+                },
+            ],
+        }
+    )
+    assert oc["available"] is True
+    assert oc["pcr_oi"] == 1.0
+    assert oc["atm_iv_skew"] == 1.5
+    assert oc["max_pain_strike"] == 24000
+
+    # 3. Monitor & new API endpoints
+    client = TestClient(app)
+    assert client.get("/api/v1/market/l2/GOLDBEES.NS/history").status_code == 200
+    assert client.get("/api/v1/paper/monitor/status").status_code == 200
+    EXECUTION_MONITOR.stop()
 
 
 

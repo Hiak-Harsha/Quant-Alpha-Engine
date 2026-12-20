@@ -129,3 +129,118 @@ def compute_india_institutional_features(
         feat["india_risk_appetite_21"] = 0.0
 
     return feat.replace([np.inf, -np.inf], np.nan)
+
+
+def _compute_option_chain_metrics(records: Dict[str, object]) -> Dict[str, object]:
+    """Compute PCR (OI & Volume), Max Pain strike, and ATM IV skew from NSE option-chain records."""
+    data = records.get("data") if isinstance(records, dict) else None
+    underlying = float(records.get("underlyingValue") or 0.0) if isinstance(records, dict) else 0.0
+    if not isinstance(data, list) or not data:
+        return {"available": False, "error": "Empty option chain rows"}
+
+    total_ce_oi = 0.0
+    total_pe_oi = 0.0
+    total_ce_vol = 0.0
+    total_pe_vol = 0.0
+    strikes: list[tuple[float, float, float, float, float]] = []
+
+    for row in data:
+        if not isinstance(row, dict):
+            continue
+        strike = float(row.get("strikePrice") or 0.0)
+        ce = row.get("CE") if isinstance(row.get("CE"), dict) else {}
+        pe = row.get("PE") if isinstance(row.get("PE"), dict) else {}
+        ce_oi = float(ce.get("openInterest") or 0.0)
+        pe_oi = float(pe.get("openInterest") or 0.0)
+        ce_vol = float(ce.get("totalTradedVolume") or 0.0)
+        pe_vol = float(pe.get("totalTradedVolume") or 0.0)
+        ce_iv = float(ce.get("impliedVolatility") or 0.0)
+        pe_iv = float(pe.get("impliedVolatility") or 0.0)
+        total_ce_oi += ce_oi
+        total_pe_oi += pe_oi
+        total_ce_vol += ce_vol
+        total_pe_vol += pe_vol
+        if strike > 0:
+            strikes.append((strike, ce_oi, pe_oi, ce_iv, pe_iv))
+
+    pcr_oi = round(total_pe_oi / total_ce_oi, 4) if total_ce_oi > 0 else 0.0
+    pcr_vol = round(total_pe_vol / total_ce_vol, 4) if total_ce_vol > 0 else 0.0
+
+    # Max pain: strike minimizing total intrinsic payout to option holders
+    max_pain = 0.0
+    if strikes:
+        best_pain = float("inf")
+        for s_cand, _, _, _, _ in strikes:
+            pain = 0.0
+            for s, ce_oi, pe_oi, _, _ in strikes:
+                if s_cand > s:
+                    pain += (s_cand - s) * ce_oi
+                elif s_cand < s:
+                    pain += (s - s_cand) * pe_oi
+            if pain < best_pain:
+                best_pain = pain
+                max_pain = s_cand
+
+    atm_iv_skew = 0.0
+    if strikes and underlying > 0:
+        atm = min(strikes, key=lambda x: abs(x[0] - underlying))
+        atm_iv_skew = round(atm[4] - atm[3], 2)
+
+    return {
+        "available": True,
+        "underlying_value": round(underlying, 2),
+        "pcr_oi": pcr_oi,
+        "pcr_volume": pcr_vol,
+        "max_pain_strike": max_pain,
+        "atm_iv_skew": atm_iv_skew,
+        "total_call_oi": total_ce_oi,
+        "total_put_oi": total_pe_oi,
+    }
+
+
+def fetch_nse_option_chain_summary(symbol: str = "NIFTY", timeout: int = 8) -> Dict[str, object]:
+    """Fetch live NSE Option Chain summary (PCR, Max Pain, ATM IV skew) with graceful fallback."""
+    sym = str(symbol or "NIFTY").strip().upper()
+    try:
+        import requests
+
+        sess = requests.Session()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "application/json",
+            "Referer": "https://www.nseindia.com/option-chain",
+        }
+        sess.get("https://www.nseindia.com", headers=headers, timeout=timeout)
+        is_index = sym in {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
+        endpoint = (
+            f"https://www.nseindia.com/api/option-chain-indices?symbol={sym}"
+            if is_index
+            else f"https://www.nseindia.com/api/option-chain-equities?symbol={sym}"
+        )
+        resp = sess.get(endpoint, headers=headers, timeout=timeout)
+        resp.raise_for_status()
+        payload = resp.json()
+        metrics = _compute_option_chain_metrics(payload.get("records", {}))
+        return {"symbol": sym, **metrics}
+    except Exception as exc:
+        return {"symbol": sym, "available": False, "error": str(exc)}
+
+
+def fetch_nse_fii_dii_flows(timeout: int = 8) -> Dict[str, object]:
+    """Fetch latest daily FII/DII cash net activity from NSE with graceful fallback."""
+    try:
+        import requests
+
+        sess = requests.Session()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "application/json",
+            "Referer": "https://www.nseindia.com/reports/fii-dii",
+        }
+        sess.get("https://www.nseindia.com", headers=headers, timeout=timeout)
+        resp = sess.get("https://www.nseindia.com/api/fiidiiTradeReact", headers=headers, timeout=timeout)
+        resp.raise_for_status()
+        rows = resp.json()
+        return {"available": True, "rows": rows if isinstance(rows, list) else []}
+    except Exception as exc:
+        return {"available": False, "rows": [], "error": str(exc)}

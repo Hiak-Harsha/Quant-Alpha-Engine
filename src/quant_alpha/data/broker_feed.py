@@ -114,3 +114,89 @@ def fetch_groww_l2_microstructure(ticker: str) -> Dict[str, Any]:
             "source": "groww_live_l2",
             "error": str(exc),
         }
+
+
+def _default_l2_db_path():
+    from quant_alpha.config import DATA_CACHE_DIR
+
+    return DATA_CACHE_DIR / "l2_history.db"
+
+
+def record_l2_snapshot(snapshot: Dict[str, Any], db_path=None) -> bool:
+    """Persist a live L2 order-book snapshot to SQLite for future tick-level model training."""
+    import sqlite3
+    import time
+
+    if not snapshot or not snapshot.get("connected"):
+        return False
+
+    path = db_path or _default_l2_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(str(path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS l2_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                ticker TEXT NOT NULL,
+                last_price REAL,
+                best_bid REAL,
+                best_ask REAL,
+                mid_price REAL,
+                micro_price REAL,
+                spread_bps REAL,
+                micro_price_dev_bps REAL,
+                obi_l1 REAL,
+                obi_l5 REAL,
+                bid_depth_5_qty REAL,
+                ask_depth_5_qty REAL,
+                volume REAL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_l2_ticker_ts ON l2_snapshots (ticker, ts DESC)"
+        )
+        conn.execute(
+            """
+            INSERT INTO l2_snapshots (
+                ts, ticker, last_price, best_bid, best_ask, mid_price, micro_price,
+                spread_bps, micro_price_dev_bps, obi_l1, obi_l5, bid_depth_5_qty,
+                ask_depth_5_qty, volume
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                float(snapshot.get("ts") or time.time()),
+                str(snapshot.get("ticker", "")).upper(),
+                float(snapshot.get("last_price") or 0.0),
+                float(snapshot.get("best_bid") or 0.0),
+                float(snapshot.get("best_ask") or 0.0),
+                float(snapshot.get("mid_price") or 0.0),
+                float(snapshot.get("micro_price") or 0.0),
+                float(snapshot.get("spread_bps") or 0.0),
+                float(snapshot.get("micro_price_dev_bps") or 0.0),
+                float(snapshot.get("obi_l1") or 0.0),
+                float(snapshot.get("obi_l5") or 0.0),
+                float(snapshot.get("bid_depth_5_qty") or 0.0),
+                float(snapshot.get("ask_depth_5_qty") or 0.0),
+                float(snapshot.get("volume") or 0.0),
+            ),
+        )
+    return True
+
+
+def get_recent_l2_snapshots(ticker: str, limit: int = 100, db_path=None) -> List[Dict[str, Any]]:
+    """Return the most recent persisted L2 microstructure snapshots for a ticker."""
+    import sqlite3
+
+    path = db_path or _default_l2_db_path()
+    if not path.exists():
+        return []
+    safe_limit = max(1, min(int(limit), 1000))
+    with sqlite3.connect(str(path)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM l2_snapshots WHERE ticker = ? ORDER BY ts DESC LIMIT ?",
+            (str(ticker or "").upper(), safe_limit),
+        ).fetchall()
+    return [dict(r) for r in rows]

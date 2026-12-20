@@ -29,13 +29,17 @@ from quant_alpha.config import (
     configure_logging,
     ensure_directories,
 )
-from quant_alpha.data.broker_feed import fetch_groww_l2_microstructure
+from quant_alpha.data.broker_feed import fetch_groww_l2_microstructure, get_recent_l2_snapshots
 from quant_alpha.data.live_quotes import fetch_live_quotes
 from quant_alpha.data.macro_feed import load_all_macro_series
 from quant_alpha.data.market_feed import fetch_ohlcv, fetch_universe_ohlcv
 from quant_alpha.data.news_feed import fetch_all_news
 from quant_alpha.data.trending_feed import discover_trending_stocks
 from quant_alpha.data.validator import run_full_feed_audit
+from quant_alpha.features.india_institutional import (
+    fetch_nse_fii_dii_flows,
+    fetch_nse_option_chain_summary,
+)
 from quant_alpha.features.registry import evaluate_feature_registry
 from quant_alpha.features.sentiment import score_news_dataframe
 from quant_alpha.markets import INDIA_MARKET, US_MARKET
@@ -48,7 +52,7 @@ from quant_alpha.paper.brokers import (
     list_brokers_status,
 )
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE
-from quant_alpha.paper.execution_daemon import reconcile_account_execution
+from quant_alpha.paper.execution_daemon import EXECUTION_MONITOR, reconcile_account_execution
 from quant_alpha.paper.ledger import PaperLedger, log_paper_signals
 from quant_alpha.paper.simulator import PaperBrokerSimulator, compute_prediction_market_correlation
 from quant_alpha.portfolio.construct import is_cash_long_only_asset
@@ -858,9 +862,36 @@ def create_app() -> FastAPI:
     def api_market_l2(ticker: str) -> Dict[str, Any]:
         return _clean_value(fetch_groww_l2_microstructure(ticker))
 
+    @api.get("/api/v1/market/l2/{ticker}/history")
+    def api_market_l2_history(ticker: str, limit: int = Query(default=100, ge=1, le=1000)) -> Dict[str, Any]:
+        return _clean_value({"ticker": ticker.upper(), "snapshots": get_recent_l2_snapshots(ticker, limit=limit)})
+
+    @api.get("/api/v1/india/derivatives")
+    def api_india_derivatives(symbol: str = Query(default="NIFTY")) -> Dict[str, Any]:
+        return _clean_value(fetch_nse_option_chain_summary(symbol=symbol))
+
+    @api.get("/api/v1/india/fii-dii")
+    def api_india_fii_dii() -> Dict[str, Any]:
+        return _clean_value(fetch_nse_fii_dii_flows())
+
     @api.post("/api/v1/paper/reconcile")
     def api_paper_reconcile(account_id: str = Query(default="india_inr_desk")) -> Dict[str, Any]:
         return _clean_value(reconcile_account_execution(PaperBrokerSimulator(), account_id=account_id))
+
+    @api.get("/api/v1/paper/monitor/status")
+    def api_paper_monitor_status() -> Dict[str, Any]:
+        return _clean_value(EXECUTION_MONITOR.status())
+
+    @api.post("/api/v1/paper/monitor/start")
+    def api_paper_monitor_start(
+        account_id: str = Query(default="india_inr_desk"),
+        interval_sec: float = Query(default=15.0, ge=5.0, le=300.0),
+    ) -> Dict[str, Any]:
+        return _clean_value(EXECUTION_MONITOR.start(account_id=account_id, interval_sec=interval_sec))
+
+    @api.post("/api/v1/paper/monitor/stop")
+    def api_paper_monitor_stop() -> Dict[str, Any]:
+        return _clean_value(EXECUTION_MONITOR.stop())
 
     @api.get("/api/v1/markets/status")
     def api_v1_markets_status() -> Dict[str, Any]:
