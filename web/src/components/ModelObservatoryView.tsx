@@ -71,6 +71,29 @@ export function ModelObservatoryView({ horizon }: Props) {
         )}
       </div>
 
+      {bundles.length > 0 && (
+        <div className="panel">
+          <h3>Ensemble Health &amp; Drift Summary</h3>
+          <div className="kpi-grid">
+            <div className="metric-card">
+              <div className="metric-label">Active Bundles</div>
+              <div className="metric-value num">{bundles.length}</div>
+              <div className="metric-sub muted">Horizon: {horizon}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Total Registry Entries</div>
+              <div className="metric-value num">{entries.length}</div>
+              <div className="metric-sub muted">Versioned under artifacts/registry.json</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Pruning Policy</div>
+              <div className="metric-value num">IC &gt; 0</div>
+              <div className="metric-sub muted">Zero-weights negative-IC models causally</div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="panel">
         <h3>Versioned Model Registry Ledger</h3>
         {entries.length === 0 ? (

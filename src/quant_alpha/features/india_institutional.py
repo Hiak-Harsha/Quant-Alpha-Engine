@@ -244,3 +244,79 @@ def fetch_nse_fii_dii_flows(timeout: int = 8) -> Dict[str, object]:
         return {"available": True, "rows": rows if isinstance(rows, list) else []}
     except Exception as exc:
         return {"available": False, "rows": [], "error": str(exc)}
+
+
+def _default_derivatives_db_path():
+    from quant_alpha.config import DATA_CACHE_DIR
+
+    return DATA_CACHE_DIR / "india_derivatives.db"
+
+
+def record_india_derivatives_snapshot(
+    symbol: str,
+    metrics: Dict[str, object],
+    db_path=None,
+) -> bool:
+    """Persist an NSE Option Chain summary snapshot into SQLite for historical analysis."""
+    import sqlite3
+    import time
+
+    if not metrics or not metrics.get("available"):
+        return False
+
+    path = db_path or _default_derivatives_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(str(path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS derivatives_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                symbol TEXT NOT NULL,
+                underlying_value REAL,
+                pcr_oi REAL,
+                pcr_volume REAL,
+                max_pain_strike REAL,
+                atm_iv_skew REAL,
+                total_call_oi REAL,
+                total_put_oi REAL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO derivatives_history (
+                ts, symbol, underlying_value, pcr_oi, pcr_volume,
+                max_pain_strike, atm_iv_skew, total_call_oi, total_put_oi
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                float(metrics.get("ts") or time.time()),
+                str(symbol or "NIFTY").upper(),
+                float(metrics.get("underlying_value") or 0.0),
+                float(metrics.get("pcr_oi") or 0.0),
+                float(metrics.get("pcr_volume") or 0.0),
+                float(metrics.get("max_pain_strike") or 0.0),
+                float(metrics.get("atm_iv_skew") or 0.0),
+                float(metrics.get("total_call_oi") or 0.0),
+                float(metrics.get("total_put_oi") or 0.0),
+            ),
+        )
+    return True
+
+
+def get_india_derivatives_history(symbol: str = "NIFTY", limit: int = 100, db_path=None) -> list[Dict[str, object]]:
+    """Return the most recent persisted NSE Option Chain snapshots."""
+    import sqlite3
+
+    path = db_path or _default_derivatives_db_path()
+    if not path.exists():
+        return []
+    safe_limit = max(1, min(int(limit), 1000))
+    with sqlite3.connect(str(path)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM derivatives_history WHERE symbol = ? ORDER BY ts DESC LIMIT ?",
+            (str(symbol or "NIFTY").upper(), safe_limit),
+        ).fetchall()
+    return [dict(r) for r in rows]

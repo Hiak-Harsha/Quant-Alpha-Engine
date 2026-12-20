@@ -1356,6 +1356,58 @@ def test_l2_history_option_chain_metrics_and_monitor(tmp_path) -> None:
     EXECUTION_MONITOR.stop()
 
 
+def test_meta_labeling_risk_guard_tca_and_derivatives_history(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+    from quant_alpha.features.india_institutional import (
+        get_india_derivatives_history,
+        record_india_derivatives_snapshot,
+    )
+    from quant_alpha.models.meta_labeling import (
+        compute_cost_cleared_meta_scores,
+        compute_triple_barrier_labels,
+    )
+    from quant_alpha.paper.risk_guard import compute_execution_tca, evaluate_daily_kill_switch
+
+    # 1. Triple-barrier labels
+    close = pd.Series([100.0, 102.0, 104.0, 101.0, 97.0, 96.0, 98.0, 100.0])
+    vol = pd.Series([0.015] * len(close))
+    tb = compute_triple_barrier_labels(close, vol, horizon_bars=3, pt_mult=1.5, sl_mult=1.0)
+    assert tb["tb_label"].iloc[0] == 1.0  # hits upper barrier 102.25 on bar +2 (104.0)
+
+    # 2. Cost-cleared meta-labeling scores
+    scores = compute_cost_cleared_meta_scores(np.array([0.05, 0.50]), np.array([0.50, 0.70]), round_trip_cost_pct=0.08)
+    assert scores[1] > scores[0]
+    assert 0.0 <= scores[0] <= 1.0 and 0.0 <= scores[1] <= 1.0
+
+    # 3. Daily kill-switch
+    ks_ok = evaluate_daily_kill_switch(100000.0, 99000.0, max_daily_drawdown_pct=2.0)
+    ks_hit = evaluate_daily_kill_switch(100000.0, 97500.0, max_daily_drawdown_pct=2.0)
+    assert ks_ok["triggered"] is False
+    assert ks_hit["triggered"] is True and ks_hit["action"] == "PAUSE_TRADING"
+
+    # 4. TCA calculation
+    orders = pd.DataFrame(
+        [{"ticker": "RELIANCE.NS", "side": "BUY", "qty": 10, "fill_price": 1000.0, "fee": 12.0, "status": "FILLED"}]
+    )
+    tca = compute_execution_tca(orders)
+    assert tca["order_count"] == 1
+    assert np.isclose(tca["avg_fee_bps"], 12.0)
+
+    # 5. Derivatives SQLite history persistence
+    db = tmp_path / "deriv.db"
+    assert record_india_derivatives_snapshot("NIFTY", {"available": True, "underlying_value": 24000, "pcr_oi": 1.12}, db_path=db)
+    hist = get_india_derivatives_history("NIFTY", db_path=db)
+    assert len(hist) == 1 and hist[0]["pcr_oi"] == 1.12
+
+    # 6. API endpoints smoke test
+    client = TestClient(app)
+    assert client.get("/api/v1/india/derivatives/history?symbol=NIFTY").status_code == 200
+    assert client.get("/api/v1/paper/risk-guard?account_id=india_inr_desk").status_code == 200
+    assert client.get("/api/v1/paper/tca?account_id=india_inr_desk").status_code == 200
+
+
 
 
 

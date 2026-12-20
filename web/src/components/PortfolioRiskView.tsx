@@ -74,6 +74,33 @@ export function PortfolioRiskView({ horizon, universe }: Props) {
         )}
       </div>
 
+      {riskRows.length > 0 && (
+        <div className="panel">
+          <h3>Portfolio Stress-Test Scenarios (Parametric Vol-Scaled Shock)</h3>
+          <p className="muted">
+            Estimated 1-day impact on each instrument under adverse macro shocks scaled by relative annualized volatility.
+          </p>
+          <div className="kpi-grid">
+            {[
+              { label: "Equity Crash (-5% Index)", mult: -0.05 },
+              { label: "Volatility Spike (+30% VIX)", mult: -0.032 },
+              { label: "INR Depreciation (+3% USD/INR)", mult: -0.018 },
+            ].map((sc) => {
+              const avgVol =
+                riskRows.reduce((s, r) => s + r.ann_vol_pct, 0) / Math.max(1, riskRows.length);
+              const estImpact = sc.mult * 100 * (avgVol / 18.0);
+              return (
+                <div className="metric-card" key={sc.label}>
+                  <div className="metric-label">{sc.label}</div>
+                  <div className="metric-value num dn">{estImpact.toFixed(2)}%</div>
+                  <div className="metric-sub muted">Avg Universe Vol: {avgVol.toFixed(1)}%</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {corrRows.length > 0 && (
         <div className="panel">
           <h3>Cross-Asset Return Correlation Matrix</h3>

@@ -133,7 +133,7 @@ Open **`http://127.0.0.1:8000`** (`Ctrl+K` / `Cmd+K` for command palette).
 
 ### 4. Verification & Broker / Security Env Vars
 ```powershell
-.\.venv\Scripts\pytest.exe -v   # 35 unit, leakage, broker, L2, option-chain, cost-parity & API tests
+.\.venv\Scripts\pytest.exe -v   # 36 unit, leakage, meta-labeling, risk-guard, broker, L2 & API tests
 .\.venv\Scripts\ruff.exe check .
 ```
 Optional `.env` variables (never committed — `.env` and `*.db`/`*.sqlite` are gitignored):

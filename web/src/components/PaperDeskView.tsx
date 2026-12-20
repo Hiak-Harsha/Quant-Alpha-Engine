@@ -77,6 +77,31 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
     last_error: string | null;
   } | null>(null);
   const [monitorBusy, setMonitorBusy] = useState<boolean>(false);
+  const [riskGuard, setRiskGuard] = useState<{
+    triggered: boolean;
+    drawdown_pct: number;
+    limit_pct: number;
+    action: string;
+  } | null>(null);
+  const [tca, setTca] = useState<{
+    order_count: number;
+    avg_fee_bps: number;
+    total_fees: number;
+    total_notional: number;
+  } | null>(null);
+
+  async function refreshRiskAndTca(accId: string) {
+    try {
+      const [rg, tcaRes] = await Promise.all([
+        api.getRiskGuard(accId, 2.0),
+        api.getExecutionTca(accId),
+      ]);
+      setRiskGuard(rg);
+      setTca(tcaRes);
+    } catch {
+      /* ignore transient */
+    }
+  }
 
   async function refreshMonitorStatus() {
     try {
@@ -109,7 +134,8 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   useEffect(() => {
     refreshMonitorStatus();
-  }, []);
+    refreshRiskAndTca(accountId);
+  }, [accountId]);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
   const [applySlippage, setApplySlippage] = useState<boolean>(true);
@@ -441,6 +467,26 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
               Live Groww Margins: {JSON.stringify(growwLive.margins)}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Daily Risk Kill-Switch & Execution TCA Strip */}
+      {(riskGuard || tca) && (
+        <div className={riskGuard?.triggered ? "banner-warn" : "panel"} style={{ marginBottom: "0.8rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", fontSize: "0.82rem" }}>
+            <span>
+              <strong>Risk Kill-Switch:</strong>{" "}
+              <span className={riskGuard?.triggered ? "dn" : "up"}>
+                {riskGuard?.action ?? "OK"}
+              </span>{" "}
+              (DD: {riskGuard ? `${riskGuard.drawdown_pct.toFixed(2)}%` : "0.00%"} / Limit:{" "}
+              {riskGuard ? `${riskGuard.limit_pct.toFixed(2)}%` : "-2.00%"})
+            </span>
+            <span>
+              <strong>TCA (Fees &amp; Slippage):</strong>{" "}
+              {tca ? `${tca.order_count} order(s) | Avg ${tca.avg_fee_bps.toFixed(2)} bps | Total ${ccy}${tca.total_fees.toFixed(2)}` : "—"}
+            </span>
+          </div>
         </div>
       )}
 

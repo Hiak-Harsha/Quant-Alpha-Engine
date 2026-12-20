@@ -61,9 +61,18 @@ export function BacktestView({ horizon }: Props) {
       <div className="panel">
         <div className="panel-head">
           <h3 className="panel-title">Out-of-Sample Walk-Forward Leaderboard — {data.display_name}</h3>
-          <span className="muted" style={{ fontSize: "0.78rem" }}>
-            Benchmarked vs. Equal-Weight &amp; Vol-Matched Buy &amp; Hold (canonical deduplicated exposures)
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+            <span className="muted" style={{ fontSize: "0.78rem" }}>
+              Benchmarked vs. Equal-Weight &amp; Vol-Matched Buy &amp; Hold
+            </span>
+            <a
+              className="btn"
+              href={`/api/v1/backtest/export?horizon=${encodeURIComponent(horizon)}`}
+              download
+            >
+              Export CSV Tearsheet
+            </a>
+          </div>
         </div>
         <div className="table-scroll">
           <table>

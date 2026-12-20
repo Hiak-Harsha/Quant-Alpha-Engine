@@ -1,13 +1,31 @@
 name: Quant-Alpha-Engine CI
 on: [push, pull_request]
 jobs:
-  test:
+  backend:
+    name: Backend Lint & Test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e .[dev] || pip install -r requirements.txt
-      - run: ruff check . || true
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
       - run: pytest -v
+
+  frontend:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build

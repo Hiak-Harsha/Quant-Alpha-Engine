@@ -39,6 +39,8 @@ from quant_alpha.data.validator import run_full_feed_audit
 from quant_alpha.features.india_institutional import (
     fetch_nse_fii_dii_flows,
     fetch_nse_option_chain_summary,
+    get_india_derivatives_history,
+    record_india_derivatives_snapshot,
 )
 from quant_alpha.features.registry import evaluate_feature_registry
 from quant_alpha.features.sentiment import score_news_dataframe
@@ -54,6 +56,7 @@ from quant_alpha.paper.brokers import (
 from quant_alpha.paper.costs import DEFAULT_FEE_SCHEDULE
 from quant_alpha.paper.execution_daemon import EXECUTION_MONITOR, reconcile_account_execution
 from quant_alpha.paper.ledger import PaperLedger, log_paper_signals
+from quant_alpha.paper.risk_guard import compute_execution_tca, evaluate_daily_kill_switch
 from quant_alpha.paper.simulator import PaperBrokerSimulator, compute_prediction_market_correlation
 from quant_alpha.portfolio.construct import is_cash_long_only_asset
 from quant_alpha.predictor import (
@@ -868,11 +871,55 @@ def create_app() -> FastAPI:
 
     @api.get("/api/v1/india/derivatives")
     def api_india_derivatives(symbol: str = Query(default="NIFTY")) -> Dict[str, Any]:
-        return _clean_value(fetch_nse_option_chain_summary(symbol=symbol))
+        snap = fetch_nse_option_chain_summary(symbol=symbol)
+        if snap.get("available"):
+            try:
+                record_india_derivatives_snapshot(symbol=symbol, metrics=snap)
+            except Exception:
+                pass
+        return _clean_value(snap)
+
+    @api.get("/api/v1/india/derivatives/history")
+    def api_india_derivatives_history(
+        symbol: str = Query(default="NIFTY"),
+        limit: int = Query(default=100, ge=1, le=1000),
+    ) -> Dict[str, Any]:
+        return _clean_value({"symbol": symbol.upper(), "snapshots": get_india_derivatives_history(symbol, limit=limit)})
 
     @api.get("/api/v1/india/fii-dii")
     def api_india_fii_dii() -> Dict[str, Any]:
         return _clean_value(fetch_nse_fii_dii_flows())
+
+    @api.get("/api/v1/paper/risk-guard")
+    def api_paper_risk_guard(
+        account_id: str = Query(default="india_inr_desk"),
+        max_dd_pct: float = Query(default=2.0, ge=0.1, le=50.0),
+    ) -> Dict[str, Any]:
+        sim = PaperBrokerSimulator()
+        snap = sim.get_portfolio_snapshot(account_id)
+        acc = snap.get("account") or {}
+        start_cash = float(acc.get("starting_cash") or 100000.0)
+        equity = float(snap.get("total_equity") or start_cash)
+        return _clean_value(evaluate_daily_kill_switch(start_cash, equity, max_daily_drawdown_pct=max_dd_pct))
+
+    @api.get("/api/v1/paper/tca")
+    def api_paper_tca(account_id: str = Query(default="india_inr_desk")) -> Dict[str, Any]:
+        sim = PaperBrokerSimulator()
+        snap = sim.get_portfolio_snapshot(account_id)
+        return _clean_value(compute_execution_tca(snap.get("orders_df")))
+
+    @api.get("/api/v1/backtest/export")
+    def api_backtest_export(horizon: str = Query(default="intraday")) -> Any:
+        from fastapi.responses import PlainTextResponse
+
+        lb_path = ARTIFACTS_DIR / horizon / "backtest_leaderboard.csv"
+        if not lb_path.exists():
+            raise HTTPException(status_code=404, detail=f"No backtest leaderboard CSV found for '{horizon}'.")
+        return PlainTextResponse(
+            content=lb_path.read_text(encoding="utf-8"),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="quant_alpha_{horizon}_leaderboard.csv"'},
+        )
 
     @api.post("/api/v1/paper/reconcile")
     def api_paper_reconcile(account_id: str = Query(default="india_inr_desk")) -> Dict[str, Any]:

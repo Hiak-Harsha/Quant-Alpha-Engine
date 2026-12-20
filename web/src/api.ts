@@ -278,6 +278,33 @@ export const api = {
       last_error: string | null;
       last_result: Record<string, unknown> | null;
     }>("/api/v1/paper/monitor/stop", { method: "POST" }),
+  getRiskGuard: (accountId: string, maxDdPct = 2.0) =>
+    reqJson<{
+      triggered: boolean;
+      drawdown_pct: number;
+      limit_pct: number;
+      starting_cash: number;
+      total_equity: number;
+      action: string;
+    }>(
+      `/api/v1/paper/risk-guard?account_id=${encodeURIComponent(accountId)}&max_dd_pct=${maxDdPct}`,
+    ),
+  getExecutionTca: (accountId: string) =>
+    reqJson<{
+      order_count: number;
+      avg_fee_bps: number;
+      total_fees: number;
+      total_notional: number;
+      orders: Array<{
+        ticker: string;
+        side: string;
+        qty: number;
+        fill_price: number;
+        notional: number;
+        fee: number;
+        fee_bps: number;
+      }>;
+    }>(`/api/v1/paper/tca?account_id=${encodeURIComponent(accountId)}`),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,
