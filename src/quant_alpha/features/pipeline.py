@@ -18,6 +18,7 @@ from quant_alpha.features.india_institutional import (
     compute_india_institutional_features,
     sanitize_unadjusted_splits,
 )
+from quant_alpha.features.shock_events import compute_geopolitical_shock_features
 from quant_alpha.features.technical import compute_technical_features
 from quant_alpha.features.volatility import compute_volatility_features
 
@@ -57,8 +58,9 @@ def build_asset_feature_frame(
         bars_per_year=horizon_cfg.bars_per_year,
     )
     inst = compute_india_institutional_features(clean_df, ohlcv_map=ohlcv_map, macro_df=macro_df)
+    shocks = compute_geopolitical_shock_features(clean_df, ohlcv_map=ohlcv_map)
 
-    combined = pd.concat([tech, vol, cross, inst], axis=1)
+    combined = pd.concat([tech, vol, cross, inst, shocks], axis=1)
     combined = combined.loc[:, ~combined.columns.duplicated()]
 
     close = clean_df["Close"].astype(float)

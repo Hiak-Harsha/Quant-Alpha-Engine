@@ -105,6 +105,46 @@ export function DeepDiveView({
       obi_l5: number;
     }>
   >([]);
+  const [quoteConsensus, setQuoteConsensus] = useState<{
+    consensus_price: number;
+    sources_used: string[];
+    source_prices: Record<string, number>;
+    source_spread_bps: number;
+    verified: boolean;
+  } | null>(null);
+  const [openingGap, setOpeningGap] = useState<{
+    available: boolean;
+    predicted_open?: number;
+    predicted_gap_pct?: number;
+    gap_band_low_open?: number;
+    gap_band_high_open?: number;
+    direction?: string;
+    oos_direction_acc_pct?: number;
+    oos_mae_pct?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getQuoteConsensus(ticker)
+      .then((res) => {
+        if (!cancelled) setQuoteConsensus(res);
+      })
+      .catch(() => {
+        if (!cancelled) setQuoteConsensus(null);
+      });
+    api
+      .getOpeningGap(ticker)
+      .then((res) => {
+        if (!cancelled) setOpeningGap(res);
+      })
+      .catch(() => {
+        if (!cancelled) setOpeningGap(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ticker, refreshNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,6 +320,43 @@ export function DeepDiveView({
               </div>
             </div>
           </div>
+
+          {/* Multi-Source Quote Consensus & Overnight Opening-Gap Prediction */}
+          {(quoteConsensus || openingGap?.available) && (
+            <div className="panel">
+              <div className="panel-head">
+                <h3 className="panel-title">{ticker} — Verified Multi-Source Quote &amp; Tomorrow&apos;s Opening Gap</h3>
+                <span className={`badge ${quoteConsensus?.verified ? "badge-pos" : "badge-neut"}`}>
+                  {quoteConsensus?.verified ? "CROSS-VERIFIED" : `${quoteConsensus?.sources_used.length ?? 0} SOURCE(S)`}
+                </span>
+              </div>
+              <div className="kpi-grid">
+                {quoteConsensus && quoteConsensus.consensus_price > 0 && (
+                  <div className="metric-card">
+                    <div className="metric-label">Consensus Live Price</div>
+                    <div className="metric-value num">
+                      {quoteConsensus.consensus_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+                    </div>
+                    <div className="metric-sub muted">
+                      Sources: {quoteConsensus.sources_used.join(", ")} | Spread: {quoteConsensus.source_spread_bps.toFixed(1)} bps
+                    </div>
+                  </div>
+                )}
+                {openingGap?.available && (
+                  <div className="metric-card">
+                    <div className="metric-label">Tomorrow&apos;s Pred. Opening Rate</div>
+                    <div className={`metric-value num ${(openingGap.predicted_gap_pct ?? 0) >= 0 ? "up" : "dn"}`}>
+                      {Number(openingGap.predicted_open || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+                    </div>
+                    <div className="metric-sub muted">
+                      {openingGap.direction} ({(openingGap.predicted_gap_pct ?? 0) >= 0 ? "+" : ""}
+                      {Number(openingGap.predicted_gap_pct || 0).toFixed(2)}%) | OOS Dir Acc: {Number(openingGap.oos_direction_acc_pct || 0).toFixed(1)}%
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Live Level-2 Order Book Microstructure (Groww Trade API v1) */}
           {l2Data && (

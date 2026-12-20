@@ -305,6 +305,29 @@ export const api = {
         fee_bps: number;
       }>;
     }>(`/api/v1/paper/tca?account_id=${encodeURIComponent(accountId)}`),
+  getQuoteConsensus: (ticker: string) =>
+    reqJson<{
+      ticker: string;
+      consensus_price: number;
+      sources_used: string[];
+      source_prices: Record<string, number>;
+      source_spread_bps: number;
+      verified: boolean;
+    }>(`/api/v1/market/quote-consensus/${encodeURIComponent(ticker)}`),
+  getOpeningGap: (ticker: string) =>
+    reqJson<{
+      ticker: string;
+      available: boolean;
+      error?: string;
+      last_close?: number;
+      predicted_open?: number;
+      predicted_gap_pct?: number;
+      gap_band_low_open?: number;
+      gap_band_high_open?: number;
+      direction?: string;
+      oos_direction_acc_pct?: number;
+      oos_mae_pct?: number;
+    }>(`/api/v1/predict/opening-gap/${encodeURIComponent(ticker)}`),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,

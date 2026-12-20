@@ -33,6 +33,7 @@ from quant_alpha.data.broker_feed import fetch_groww_l2_microstructure, get_rece
 from quant_alpha.data.live_quotes import fetch_live_quotes
 from quant_alpha.data.macro_feed import load_all_macro_series
 from quant_alpha.data.market_feed import fetch_ohlcv, fetch_universe_ohlcv
+from quant_alpha.data.multi_quote import fetch_multi_source_quote_consensus
 from quant_alpha.data.news_feed import fetch_all_news
 from quant_alpha.data.trending_feed import discover_trending_stocks
 from quant_alpha.data.validator import run_full_feed_audit
@@ -44,8 +45,10 @@ from quant_alpha.features.india_institutional import (
 )
 from quant_alpha.features.registry import evaluate_feature_registry
 from quant_alpha.features.sentiment import score_news_dataframe
+from quant_alpha.features.shock_events import get_news_event_history, record_news_events
 from quant_alpha.markets import INDIA_MARKET, US_MARKET
 from quant_alpha.models.ensemble import load_ensemble_artifacts
+from quant_alpha.models.opening_gap import predict_next_opening_gap
 from quant_alpha.models.registry import ModelRegistry
 from quant_alpha.paper.brokers import (
     exchange_groww_totp_token,
@@ -868,6 +871,30 @@ def create_app() -> FastAPI:
     @api.get("/api/v1/market/l2/{ticker}/history")
     def api_market_l2_history(ticker: str, limit: int = Query(default=100, ge=1, le=1000)) -> Dict[str, Any]:
         return _clean_value({"ticker": ticker.upper(), "snapshots": get_recent_l2_snapshots(ticker, limit=limit)})
+
+    @api.get("/api/v1/market/quote-consensus/{ticker}")
+    def api_market_quote_consensus(ticker: str) -> Dict[str, Any]:
+        return _clean_value(fetch_multi_source_quote_consensus(ticker))
+
+    @api.get("/api/v1/predict/opening-gap/{ticker}")
+    def api_predict_opening_gap(ticker: str) -> Dict[str, Any]:
+        sym = ticker.upper()
+        df = fetch_ohlcv(sym, period="2y", interval="1d")
+        return _clean_value(predict_next_opening_gap(df, ticker=sym))
+
+    @api.get("/api/v1/news/history")
+    def api_news_history(
+        ticker: Optional[str] = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> Dict[str, Any]:
+        news_df = fetch_all_news(tickers=[ticker] if ticker else None, limit_per_feed=10)
+        if news_df is not None and not news_df.empty:
+            scored = score_news_dataframe(news_df)
+            try:
+                record_news_events(scored)
+            except Exception:
+                pass
+        return _clean_value({"events": get_news_event_history(ticker=ticker, limit=limit)})
 
     @api.get("/api/v1/india/derivatives")
     def api_india_derivatives(symbol: str = Query(default="NIFTY")) -> Dict[str, Any]:

@@ -1408,6 +1408,68 @@ def test_meta_labeling_risk_guard_tca_and_derivatives_history(tmp_path) -> None:
     assert client.get("/api/v1/paper/tca?account_id=india_inr_desk").status_code == 200
 
 
+def test_opening_gap_geo_shocks_news_db_and_multi_quote(tmp_path, monkeypatch) -> None:
+    from quant_alpha.data import multi_quote
+    from quant_alpha.features.shock_events import (
+        classify_event_tags,
+        compute_geopolitical_shock_features,
+        get_news_event_history,
+        record_news_events,
+    )
+    from quant_alpha.models.opening_gap import predict_next_opening_gap
+
+    # 1. Overnight opening-gap predictor
+    dates = pd.date_range("2025-01-01", periods=100, freq="B")
+    rng = np.random.default_rng(11)
+    close = 100.0 * np.cumprod(1.0 + rng.normal(0.0005, 0.012, size=100))
+    open_p = close * (1.0 + rng.normal(0.001, 0.004, size=100))
+    df = pd.DataFrame(
+        {
+            "Open": open_p,
+            "High": np.maximum(open_p, close) * 1.006,
+            "Low": np.minimum(open_p, close) * 0.994,
+            "Close": close,
+            "Volume": rng.integers(100_000, 900_000, size=100).astype(float),
+        },
+        index=dates,
+    )
+    gap = predict_next_opening_gap(df, ticker="RELIANCE.NS")
+    assert gap["available"] is True
+    assert gap["direction"] in {"GAP UP", "GAP DOWN", "FLAT OPEN"}
+    assert 0.0 <= gap["oos_direction_acc_pct"] <= 100.0
+
+    # 2. Geopolitical shock features & event tagging
+    shocks = compute_geopolitical_shock_features(df, ohlcv_map={"CL=F": df, "GC=F": df, "^VIX": df})
+    for col in ("shock_ret_z20", "shock_jump_flag", "shock_vol_z20", "geo_stress_score"):
+        assert col in shocks.columns
+        assert np.isfinite(shocks[col].iloc[-1])
+
+    assert "geopolitical" in classify_event_tags("War fears lift crude oil and gold prices")
+    assert "regulatory_legal" in classify_event_tags("SEBI probe and executive arrest shake stock")
+
+    # 3. SQLite news event history persistence
+    db = tmp_path / "news.db"
+    news_df = pd.DataFrame(
+        [{"title": "Central bank rate cut sparks rally", "ticker": "NIFTYBEES.NS", "source": "TestRSS", "sentiment": 0.45}]
+    )
+    assert record_news_events(news_df, db_path=db) == 1
+    hist = get_news_event_history(ticker="NIFTYBEES.NS", db_path=db)
+    assert len(hist) == 1 and "macro_central_bank" in hist[0]["event_tags"]
+
+    # 4. Multi-source quote consensus (mocked Groww + NSE + Yahoo)
+    monkeypatch.setattr(
+        multi_quote,
+        "fetch_groww_l2_microstructure",
+        lambda sym: {"connected": True, "last_price": 103.38},
+    )
+    monkeypatch.setattr(multi_quote, "_fetch_nse_equity_ltp", lambda sym: 103.40)
+    monkeypatch.setattr(multi_quote, "fetch_live_quotes", lambda syms: {syms[0]: {"price": 103.39}})
+    qc = multi_quote.fetch_multi_source_quote_consensus("GOLDBEES.NS")
+    assert qc["verified"] is True
+    assert qc["consensus_price"] == 103.39
+    assert len(qc["sources_used"]) == 3
+
+
 
 
 
