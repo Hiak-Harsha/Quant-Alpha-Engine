@@ -103,11 +103,12 @@ def build_model_pair(
     if model_name == "linear_ridge":
         alpha = float(p.get("alpha", 0.08))
         c_val = float(p.get("C", 0.12))
+        clf_alpha = float(p.get("clf_alpha", 1.0 / max(c_val, 1e-6)))
         reg = _make_winsorized_scaler_pipeline(
             ElasticNet(alpha=alpha, l1_ratio=0.35, max_iter=1000, random_state=random_state)
         )
         clf = _make_winsorized_scaler_pipeline(
-            LogisticRegression(C=c_val, max_iter=500, random_state=random_state)
+            LogisticRegression(alpha=clf_alpha, max_iter=500, random_state=random_state)
         )
         return reg, clf
 
@@ -206,9 +207,10 @@ def build_model_pair(
                 alpha=alpha,
                 batch_size=512,
                 learning_rate_init=0.001,
-                max_iter=100,
+                max_iter=200,
+                tol=1e-3,
                 early_stopping=True,
-                n_iter_no_change=10,
+                n_iter_no_change=6,
                 random_state=random_state,
             )
         )
@@ -218,9 +220,10 @@ def build_model_pair(
                 alpha=alpha,
                 batch_size=512,
                 learning_rate_init=0.001,
-                max_iter=100,
+                max_iter=200,
+                tol=1e-3,
                 early_stopping=True,
-                n_iter_no_change=10,
+                n_iter_no_change=6,
                 random_state=random_state,
             )
         )

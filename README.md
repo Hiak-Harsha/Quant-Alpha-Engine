@@ -76,21 +76,25 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 
 > Highlighted turnaround on `intraday`: before the split sanitizer, India institutional features, MIS fee schedule, and cost-conviction filter, `intraday` scored `alpha = -46.19%/yr` (`HAC t = -2.90`). After those upgrades, it improved to **`alpha = +12.94%/yr` (`Sharpe = 1.620`, `HAC t = 1.704`, `Max DD = -2.37%`)** — honestly gated just below `HAC t >= 2.00`.
 
-### 2. `next_day` (`diversified_all`, 30 assets, `1D -> 1D`, `71,919` rows, `186` features)
+### 2. `next_day` (`india_market_gold_silver`, 40 target assets, `1D -> 1D`, `93,033` rows, `193` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **ElasticNet / Logistic Baseline** | -0.0065 | 52.46% (52.46%) | +194.74% | **1.610** | +1.92% | 1.57 | 0.9303 | -17.14% | Marginal (Unproven Alpha) |
-| **Buy & Hold (Equal Weight)** | 0.0000 | 52.46% (52.46%) | +214.25% | 1.507 | 0.00% | 0.00 | 0.9995 | -21.07% | Benchmark (Not Rated) |
-| **ExtraTrees Ensemble** | 0.0321 | 52.32% (52.46%) | +52.14% | 0.762 | +0.85% | 0.18 | 0.3525 | -25.08% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | **0.0478** | 52.07% (52.46%) | +45.70% | 0.600 | +4.77% | 0.77 | 0.2316 | -33.90% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 52.33% (52.33%) | +268.42% | 1.890 | 0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
+| **Classical Multi-Signal Quant** | 0.0047 | 50.93% (52.33%) | +211.73% | 1.581 | -0.64% | -0.185 | 0.9576 | -19.78% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | 0.0168 | 51.87% (52.33%) | +38.89% | 0.714 | -4.24% | -0.972 | 0.4587 | -10.72% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | **0.0378** | 51.62% (52.33%) | +31.26% | 0.554 | -8.22% | -2.008 | 0.3241 | -15.06% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0212 | 51.16% (52.33%) | +22.81% | 0.454 | -8.14% | -2.021 | 0.2502 | -18.86% | No Edge vs Benchmark |
 
-### 3. `swing` (`1D -> 5D`, `71,799` rows, `186` features)
+### 3. `swing` (`india_market_gold_silver`, 40 target assets, `1D -> 5D`, `92,873` rows, `193` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 55.23% (55.23%) | +232.02% | 1.521 | 0.00% | 0.00 | 0.9996 | -21.07% | Benchmark (Not Rated) |
-| **Regularized Neural MLP** | **0.0533** | 51.55% (55.23%) | +74.33% | 0.913 | +8.30% | 1.42 | 0.6843 | -18.25% | Marginal (Unproven Alpha) |
-| **LightGBM (Leaf-wise GBDT)** | 0.0492 | 52.81% (55.23%) | +83.62% | 0.908 | +7.11% | 1.11 | 0.6799 | -33.36% | Marginal (Unproven Alpha) |
-| **XGBoost (Depth-wise GBDT)** | 0.0519 | 52.32% (55.23%) | +53.22% | 0.647 | +2.61% | 0.39 | 0.4603 | -43.85% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 55.94% (55.94%) | +265.40% | 1.883 | 0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
+| **ElasticNet / Logistic Baseline** | -0.0306 | 55.94% (55.94%) | +254.03% | 1.843 | -0.40% | -0.453 | 0.9925 | -15.36% | No Edge vs Benchmark |
+| **Classical Multi-Signal Quant** | 0.0050 | 52.25% (55.94%) | +246.83% | 1.800 | **+1.81%** | 0.608 | 0.9901 | -15.09% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | **0.0290** | 52.28% (55.94%) | +123.06% | 1.325 | -3.98% | -1.286 | 0.9127 | -16.26% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0114 | 51.27% (55.94%) | +85.42% | 1.024 | -8.68% | -3.063 | 0.7617 | -19.10% | No Edge vs Benchmark |
+
+> Top SHAP drivers on `swing` included the new India institutional features: `india_fii_flow_proxy_21` (#3) and `india_vix_z21` (#9). Per-asset highlights: `INFY.NS` (`IC 0.1442`, `alpha +2.86%/yr`, `HAC t 2.650`, `Sharpe 1.290`) and `HCLTECH.NS` (`IC 0.1131`, `alpha +1.99%/yr`, `HAC t 1.966`, `Sharpe 1.309`).
 
 ### 4. `longterm` (`1D -> 21D`, `105,752` rows, `186` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |

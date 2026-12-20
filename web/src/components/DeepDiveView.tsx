@@ -75,6 +75,38 @@ export function DeepDiveView({
   const [loading, setLoading] = useState(false);
   const [matrixLoading, setMatrixLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [l2Data, setL2Data] = useState<{
+    ticker: string;
+    connected: boolean;
+    source: string;
+    error?: string;
+    last_price?: number;
+    best_bid?: number;
+    best_ask?: number;
+    mid_price?: number;
+    micro_price?: number;
+    spread_bps?: number;
+    micro_price_dev_bps?: number;
+    obi_l1?: number;
+    obi_l5?: number;
+    bid_depth_5_qty?: number;
+    ask_depth_5_qty?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getMarketL2(ticker)
+      .then((res) => {
+        if (!cancelled) setL2Data(res);
+      })
+      .catch(() => {
+        if (!cancelled) setL2Data(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ticker, refreshNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -227,6 +259,56 @@ export function DeepDiveView({
               </div>
             </div>
           </div>
+
+          {/* Live Level-2 Order Book Microstructure (Groww Trade API v1) */}
+          {l2Data && (
+            <div className="panel">
+              <div className="panel-head">
+                <h3 className="panel-title">
+                  {ticker} — Live Level-2 Order Book Microstructure ({l2Data.connected ? "GROWW L2 LIVE" : "STANDBY"})
+                </h3>
+                <span className={`badge ${l2Data.connected ? "badge-pos" : "badge-neut"}`}>
+                  {l2Data.connected ? l2Data.source : "Session required"}
+                </span>
+              </div>
+              {l2Data.connected ? (
+                <div className="kpi-grid">
+                  <div className="metric-card">
+                    <div className="metric-label">Micro-Price / Mid</div>
+                    <div className="metric-value num">
+                      {Number(l2Data.micro_price || 0).toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                    </div>
+                    <div className="metric-sub muted">
+                      Mid: {Number(l2Data.mid_price || 0).toLocaleString(undefined, { maximumFractionDigits: 4 })} | Dev:{" "}
+                      {Number(l2Data.micro_price_dev_bps || 0).toFixed(2)} bps
+                    </div>
+                  </div>
+                  <div className="metric-card">
+                    <div className="metric-label">Bid / Ask Spread</div>
+                    <div className="metric-value num">{Number(l2Data.spread_bps || 0).toFixed(2)} bps</div>
+                    <div className="metric-sub muted">
+                      Bid {Number(l2Data.best_bid || 0).toFixed(2)} | Ask {Number(l2Data.best_ask || 0).toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="metric-card">
+                    <div className="metric-label">OBI L1 / L5</div>
+                    <div className={`metric-value num ${Number(l2Data.obi_l5 || 0) >= 0 ? "up" : "dn"}`}>
+                      {Number(l2Data.obi_l1 || 0).toFixed(3)} / {Number(l2Data.obi_l5 || 0).toFixed(3)}
+                    </div>
+                    <div className="metric-sub muted">
+                      Bid5 {Number(l2Data.bid_depth_5_qty || 0).toLocaleString()} | Ask5{" "}
+                      {Number(l2Data.ask_depth_5_qty || 0).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="muted" style={{ fontSize: "0.84rem" }}>
+                  Live 5-level NSE/BSE order book depth activates automatically once your Groww session is connected in{" "}
+                  <strong>Paper Trading → Groww Live Profile</strong> ({l2Data.error || "GROWW_ACCESS_TOKEN not active"}).
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 5 Plain-English WHY Justification Cards */}
           <div className="panel">

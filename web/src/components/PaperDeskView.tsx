@@ -68,6 +68,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
   const [growwApiKeyInput, setGrowwApiKeyInput] = useState<string>("");
   const [growwTotpSecretInput, setGrowwTotpSecretInput] = useState<string>("");
   const [totpBusy, setTotpBusy] = useState<boolean>(false);
+  const [reconBusy, setReconBusy] = useState<boolean>(false);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
   const [applySlippage, setApplySlippage] = useState<boolean>(true);
@@ -77,6 +78,23 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
 
   const activeAcc = accounts.find((a) => a.account_id === accountId);
   const ccy = (activeAcc as { currency?: string } | undefined)?.currency === "USD" || accountId === "us_usd_desk" ? "$" : "₹";
+
+  async function handleReconcileL2() {
+    setReconBusy(true);
+    setErrMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await api.reconcilePaperAccount(accountId);
+      setStatusMsg(
+        `Reconciled ${res.symbols_checked} symbol(s) — ${res.prices_updated} priced (${res.l2_connected_count} via Groww L2). Equity: ${ccy}${res.equity.toLocaleString(undefined, { maximumFractionDigits: 2 })}`,
+      );
+      await reloadDesk(accountId);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Live L2 reconciliation failed");
+    } finally {
+      setReconBusy(false);
+    }
+  }
 
   async function handleExchangeGrowwTotp() {
     const clean = totpCode.replace(/\D/g, "").slice(0, 6);
@@ -293,9 +311,14 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
             <UserPlus size={14} /> {newOwner.trim() ? "Create Tester Account" : "Reset Account Cash"}
           </button>
         </div>
-        <button className="btn" onClick={() => reloadDesk(accountId)}>
-          <RefreshCw size={14} /> Sync Prices
-        </button>
+        <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+          <button className="btn" disabled={reconBusy} onClick={handleReconcileL2}>
+            <RefreshCw size={14} /> {reconBusy ? "Reconciling..." : "Reconcile Live L2"}
+          </button>
+          <button className="btn" onClick={() => reloadDesk(accountId)}>
+            <RefreshCw size={14} /> Sync Prices
+          </button>
+        </div>
       </div>
 
       {statusMsg && (

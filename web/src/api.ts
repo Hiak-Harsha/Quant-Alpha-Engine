@@ -183,6 +183,38 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getMarketL2: (ticker: string) =>
+    reqJson<{
+      ticker: string;
+      connected: boolean;
+      source: string;
+      error?: string;
+      last_price?: number;
+      best_bid?: number;
+      best_ask?: number;
+      mid_price?: number;
+      micro_price?: number;
+      spread_bps?: number;
+      micro_price_dev_bps?: number;
+      obi_l1?: number;
+      obi_l5?: number;
+      bid_depth_5_qty?: number;
+      ask_depth_5_qty?: number;
+    }>(`/api/v1/market/l2/${encodeURIComponent(ticker)}`),
+  reconcilePaperAccount: (accountId: string) =>
+    reqJson<{
+      account_id: string;
+      symbols_checked: number;
+      prices_updated: number;
+      l2_connected_count: number;
+      positions_count: number;
+      equity: number;
+      cash: number;
+      unrealized_pnl: number;
+      realized_pnl: number;
+    }>(`/api/v1/paper/reconcile?account_id=${encodeURIComponent(accountId)}`, {
+      method: "POST",
+    }),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,
