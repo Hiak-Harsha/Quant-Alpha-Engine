@@ -96,13 +96,16 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 
 > Top SHAP drivers on `swing` included the new India institutional features: `india_fii_flow_proxy_21` (#3) and `india_vix_z21` (#9). Per-asset highlights: `INFY.NS` (`IC 0.1442`, `alpha +2.86%/yr`, `HAC t 2.650`, `Sharpe 1.290`) and `HCLTECH.NS` (`IC 0.1131`, `alpha +1.99%/yr`, `HAC t 1.966`, `Sharpe 1.309`).
 
-### 4. `longterm` (`1D -> 21D`, `105,752` rows, `186` features)
+### 4. `longterm` (`india_market_gold_silver`, 40 target assets, `1D -> 21D`, `136,052` rows, `193` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **ElasticNet / Logistic Baseline** | -0.0594 | 60.17% (60.17%) | +301.18% | **1.476** | +2.72% | 1.32 | 0.9844 | -31.76% | Marginal (Unproven Alpha) |
-| **Buy & Hold (Equal Weight)** | 0.0000 | 60.17% (60.17%) | +370.94% | 1.392 | 0.00% | 0.00 | 0.9997 | -31.38% | Benchmark (Not Rated) |
-| **Meta-Ensemble (Blended)** | 0.0418 | 57.61% (60.17%) | +195.81% | 1.139 | -0.69% | -0.22 | 0.9162 | -31.38% | No Edge vs Benchmark |
-| **Regularized Neural MLP** | **0.0581** | 56.11% (60.17%) | +179.46% | 1.091 | +1.34% | 0.31 | 0.8943 | -33.95% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 58.76% (58.76%) | +330.76% | 1.380 | 0.00% | 0.000 | 0.9996 | -35.62% | Benchmark (Not Rated) |
+| **ElasticNet / Logistic Baseline** | -0.0818 | 58.76% (58.76%) | +290.48% | 1.345 | -0.05% | -0.037 | 0.9698 | -33.96% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | -0.0196 | 57.20% (58.76%) | +218.23% | 1.204 | -1.96% | -1.279 | 0.9380 | -32.73% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | **0.0327** | 54.98% (58.76%) | +170.58% | 0.961 | -5.53% | -2.219 | 0.8276 | -36.17% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0025 | 56.28% (58.76%) | +198.24% | 1.076 | -4.04% | -2.248 | 0.8882 | -37.14% | No Edge vs Benchmark |
+
+> Top SHAP drivers on `longterm` included `fred_dgs10` (#1), `fred_dtwexbgs` (#2), `fred_t10y2y` (#3), `india_vix_z21` (#6), and `india_vix_level` (#12).
 
 ---
 
