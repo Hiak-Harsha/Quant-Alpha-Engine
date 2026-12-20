@@ -31,7 +31,7 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
    - Enforces closed-bar filtering (`closed_bars_only=True`), 1-observation FRED publication-lag safety, and automated `assert_causal_features` leakage checks.
 
 2. **Causal HFT-Inspired Microstructure, Volatility & Regime Engine (`src/quant_alpha/features/`)**:
-   - **186–197 strictly causal features** across 4 horizons (plus corporate-action split sanitization & India institutional features in `india_institutional.py`):
+   - **186–205 strictly causal features** across 4 horizons (plus corporate-action split sanitization, India institutional features in `india_institutional.py`, and geopolitical/macro shock features in `shock_events.py`):
      - **HFT Microstructure Proxies**: Bar-level Order Flow Imbalance (`ofi_clv_vol_5`, `ofi_clv_vol_20`), Kyle's Lambda price-impact (`kyle_lambda_20`), Corwin-Schultz effective bid-ask spread (`corwin_schultz_spread_10`), causal VWAP deviation (`vwap_dev_20`), and Amihud illiquidity (`amihud_illiq_20`).
      - **India Institutional & Derivatives Proxies**: `india_vix_level`, `india_vix_chg_5`, `india_vix_z21`, FII/USD-INR flow proxies (`india_fii_flow_proxy_5`, `india_fii_flow_proxy_21`), BankNifty-to-Nifty breadth (`india_breadth_momentum_10`), and Risk-Appetite Skew (`india_risk_appetite_21`).
      - **Live Groww L2 Order-Book Feed (`data/broker_feed.py`)**: `GET /api/v1/market/l2/{ticker}` computes real-time **OBI L1/L5**, **Micro-Price Deviation (bps)**, and **Spread (bps)** when `GROWW_ACCESS_TOKEN` is active.
@@ -65,47 +65,40 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 
 ## Out-of-Sample Walk-Forward Benchmarks
 
-### 1. `intraday` (`india_market_gold_silver`, 40 target assets, `1H -> 4H`, `104,108` rows, `197` features — MIS fees + Split Sanitizer + Cost-Conviction Filter)
+### 1. `intraday` (`india_market_gold_silver`, 40 target assets, `1H -> 4H`, `104,102` rows, `205` features — MIS fees + Shocks + Negative-IC Pruning)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Meta-Ensemble (Blended)** | **0.0563** | **52.39%** (47.69%) | **+4.70%** | **+5.89%** | **1.620** | **+12.94%** | **1.704** | 0.1977 | **-2.37%** | Marginal (Unproven Alpha) |
-| **ExtraTrees Ensemble** | 0.0263 | 51.35% (47.69%) | +3.66% | +3.58% | 1.374 | +7.68% | 1.318 | 0.1456 | -1.93% | Marginal (Unproven Alpha) |
-| **ElasticNet / Logistic Baseline** | -0.0293 | 48.91% (47.69%) | +1.22% | +0.43% | 1.322 | +0.84% | 1.134 | 0.0368 | -0.08% | Marginal (Unproven Alpha) |
-| **XGBoost (Depth-wise GBDT)** | 0.0557 | 52.84% (47.69%) | +5.15% | +2.91% | 0.847 | +7.27% | 0.927 | 0.0814 | -3.91% | No Edge vs Benchmark |
-| **Buy & Hold (Equal Weight)** | 0.0000 | 47.69% (47.69%) | 0.00% | -3.31% | -0.478 | 0.00% | 0.000 | 0.3645 | -8.96% | Benchmark (Not Rated) |
+| **ElasticNet / Logistic Baseline** | -0.0401 | 48.61% (47.30%) | +1.31% | +0.39% | **1.115** | +0.76% | **1.068** | 0.1798 | **-0.18%** | Marginal (Unproven Alpha) |
+| **XGBoost (Depth-wise GBDT)** | **0.0551** | 52.04% (47.30%) | +4.75% | +3.47% | 0.947 | +8.38% | 1.052 | 0.1987 | -3.56% | Marginal (Unproven Alpha) |
+| **Meta-Ensemble (Blended)** | 0.0425 | 51.98% (47.30%) | +4.68% | **+3.55%** | 0.810 | **+9.31%** | 0.994 | 0.1728 | -3.87% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | 0.0545 | **52.25%** (47.30%) | **+4.95%** | -2.69% | -0.612 | -2.90% | -0.326 | 0.0253 | -6.58% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 47.30% (47.30%) | 0.00% | -2.99% | -0.429 | 0.00% | 0.000 | 0.3780 | -8.96% | Benchmark (Not Rated) |
 
-> Highlighted turnaround on `intraday`: before the split sanitizer, India institutional features, MIS fee schedule, and cost-conviction filter, `intraday` scored `alpha = -46.19%/yr` (`HAC t = -2.90`). After those upgrades, it improved to **`alpha = +12.94%/yr` (`Sharpe = 1.620`, `HAC t = 1.704`, `Max DD = -2.37%`)** — honestly gated just below `HAC t >= 2.00`.
+### 2. `next_day` (`india_market_gold_silver`, 40 target assets, `1D -> 1D`, `201` features — Geopolitical Shocks + India Institutional)
+| Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **Classical Multi-Signal Quant** | 0.0021 | 50.95% (52.36%) | -1.41% | +212.53% | **1.581** | -0.96% | -0.281 | 0.9627 | -19.71% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | **0.1163** | **54.95%** (52.36%) | **+2.59%** | +84.31% | 1.234 | **-0.59%** | **-0.144** | 0.8535 | -12.52% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | 0.1032 | 54.72% (52.36%) | +2.36% | +59.08% | 0.928 | -4.43% | -1.184 | 0.6597 | -13.29% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.1070 | 54.61% (52.36%) | +2.26% | +45.65% | 0.815 | -4.21% | -1.074 | 0.5665 | **-10.01%** | No Edge vs Benchmark |
 
-### 2. `next_day` (`india_market_gold_silver`, 40 target assets, `1D -> 1D`, `93,033` rows, `193` features)
+> Major causal jump on `next_day` after adding the 8 geopolitical & breaking-event shock features: `Meta-Ensemble` Rank IC jumped **5×** (`0.0212` → **`0.1070`**), Hit Rate moved from `-1.17%` edge to **`+2.26%`** edge (**`54.61%`**), Sharpe rose `0.454` → **`0.815`**, and Max DD dropped `-18.86%` → **`-10.01%`**.
+
+### 3. `swing` (`india_market_gold_silver`, 40 target assets, `1D -> 5D`, `201` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 52.33% (52.33%) | +268.42% | 1.890 | 0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
-| **Classical Multi-Signal Quant** | 0.0047 | 50.93% (52.33%) | +211.73% | 1.581 | -0.64% | -0.185 | 0.9576 | -19.78% | No Edge vs Benchmark |
-| **ExtraTrees Ensemble** | 0.0168 | 51.87% (52.33%) | +38.89% | 0.714 | -4.24% | -0.972 | 0.4587 | -10.72% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | **0.0378** | 51.62% (52.33%) | +31.26% | 0.554 | -8.22% | -2.008 | 0.3241 | -15.06% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | 0.0212 | 51.16% (52.33%) | +22.81% | 0.454 | -8.14% | -2.021 | 0.2502 | -18.86% | No Edge vs Benchmark |
+| **Classical Multi-Signal Quant** | 0.0044 | 52.25% (55.94%) | +245.59% | **1.800** | **+1.87%** | **0.632** | 0.9901 | **-14.95%** | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | 0.0338 | 52.17% (55.94%) | +113.74% | 1.301 | -4.39% | -1.519 | 0.9021 | -15.66% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | **0.0476** | **52.70%** (55.94%) | +114.53% | 1.273 | -4.87% | -1.610 | 0.8926 | -17.41% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0221 | 51.73% (55.94%) | +98.08% | 1.131 | -6.77% | -2.188 | 0.8270 | -20.95% | No Edge vs Benchmark |
 
-### 3. `swing` (`india_market_gold_silver`, 40 target assets, `1D -> 5D`, `92,873` rows, `193` features)
+### 4. `longterm` (`india_market_gold_silver`, 40 target assets, `1D -> 21D`, `201` features)
 | Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 55.94% (55.94%) | +265.40% | 1.883 | 0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
-| **ElasticNet / Logistic Baseline** | -0.0306 | 55.94% (55.94%) | +254.03% | 1.843 | -0.40% | -0.453 | 0.9925 | -15.36% | No Edge vs Benchmark |
-| **Classical Multi-Signal Quant** | 0.0050 | 52.25% (55.94%) | +246.83% | 1.800 | **+1.81%** | 0.608 | 0.9901 | -15.09% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | **0.0290** | 52.28% (55.94%) | +123.06% | 1.325 | -3.98% | -1.286 | 0.9127 | -16.26% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | 0.0114 | 51.27% (55.94%) | +85.42% | 1.024 | -8.68% | -3.063 | 0.7617 | -19.10% | No Edge vs Benchmark |
-
-> Top SHAP drivers on `swing` included the new India institutional features: `india_fii_flow_proxy_21` (#3) and `india_vix_z21` (#9). Per-asset highlights: `INFY.NS` (`IC 0.1442`, `alpha +2.86%/yr`, `HAC t 2.650`, `Sharpe 1.290`) and `HCLTECH.NS` (`IC 0.1131`, `alpha +1.99%/yr`, `HAC t 1.966`, `Sharpe 1.309`).
-
-### 4. `longterm` (`india_market_gold_silver`, 40 target assets, `1D -> 21D`, `136,052` rows, `193` features)
-| Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 58.76% (58.76%) | +330.76% | 1.380 | 0.00% | 0.000 | 0.9996 | -35.62% | Benchmark (Not Rated) |
-| **ElasticNet / Logistic Baseline** | -0.0818 | 58.76% (58.76%) | +290.48% | 1.345 | -0.05% | -0.037 | 0.9698 | -33.96% | No Edge vs Benchmark |
-| **ExtraTrees Ensemble** | -0.0196 | 57.20% (58.76%) | +218.23% | 1.204 | -1.96% | -1.279 | 0.9380 | -32.73% | No Edge vs Benchmark |
-| **HistGBDT (Regularized Binned)** | **0.0327** | 54.98% (58.76%) | +170.58% | 0.961 | -5.53% | -2.219 | 0.8276 | -36.17% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | 0.0025 | 56.28% (58.76%) | +198.24% | 1.076 | -4.04% | -2.248 | 0.8882 | -37.14% | No Edge vs Benchmark |
-
-> Top SHAP drivers on `longterm` included `fred_dgs10` (#1), `fred_dtwexbgs` (#2), `fred_t10y2y` (#3), `india_vix_z21` (#6), and `india_vix_level` (#12).
+| **Classical Multi-Signal Quant** | -0.0381 | 51.72% (58.75%) | +179.85% | **1.125** | **-0.58%** | **-0.184** | 0.9088 | **-32.69%** | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | -0.0081 | **55.44%** (58.75%) | **+194.84%** | 1.082 | -3.69% | -1.653 | 0.8905 | -36.72% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | **0.0217** | 55.00% (58.75%) | +180.24% | 1.016 | -4.61% | -2.077 | 0.8595 | -37.11% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | 0.0000 | 54.53% (58.75%) | +159.11% | 0.953 | -5.59% | -2.511 | 0.8212 | -36.17% | No Edge vs Benchmark |
 
 ---
 
