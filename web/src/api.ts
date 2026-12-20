@@ -215,6 +215,69 @@ export const api = {
     }>(`/api/v1/paper/reconcile?account_id=${encodeURIComponent(accountId)}`, {
       method: "POST",
     }),
+  getMarketL2History: (ticker: string, limit = 12) =>
+    reqJson<{
+      ticker: string;
+      snapshots: Array<{
+        id: number;
+        ts: number;
+        last_price: number;
+        mid_price: number;
+        micro_price: number;
+        spread_bps: number;
+        obi_l1: number;
+        obi_l5: number;
+      }>;
+    }>(`/api/v1/market/l2/${encodeURIComponent(ticker)}/history?limit=${limit}`),
+  getIndiaDerivatives: (symbol = "NIFTY") =>
+    reqJson<{
+      symbol: string;
+      available: boolean;
+      error?: string;
+      underlying_value?: number;
+      pcr_oi?: number;
+      pcr_volume?: number;
+      max_pain_strike?: number;
+      atm_iv_skew?: number;
+      total_call_oi?: number;
+      total_put_oi?: number;
+    }>(`/api/v1/india/derivatives?symbol=${encodeURIComponent(symbol)}`),
+  getIndiaFiiDii: () =>
+    reqJson<{
+      available: boolean;
+      rows: Array<Record<string, unknown>>;
+      error?: string;
+    }>("/api/v1/india/fii-dii"),
+  getMonitorStatus: () =>
+    reqJson<{
+      running: boolean;
+      account_id: string;
+      interval_sec: number;
+      ticks: number;
+      last_error: string | null;
+      last_result: Record<string, unknown> | null;
+    }>("/api/v1/paper/monitor/status"),
+  startMonitor: (accountId: string, intervalSec = 15) =>
+    reqJson<{
+      running: boolean;
+      account_id: string;
+      interval_sec: number;
+      ticks: number;
+      last_error: string | null;
+      last_result: Record<string, unknown> | null;
+    }>(
+      `/api/v1/paper/monitor/start?account_id=${encodeURIComponent(accountId)}&interval_sec=${intervalSec}`,
+      { method: "POST" },
+    ),
+  stopMonitor: () =>
+    reqJson<{
+      running: boolean;
+      account_id: string;
+      interval_sec: number;
+      ticks: number;
+      last_error: string | null;
+      last_result: Record<string, unknown> | null;
+    }>("/api/v1/paper/monitor/stop", { method: "POST" }),
   logSignals: (horizon: string, universe: string) =>
     reqJson<{ count: number }>(
       `/api/paper/log-signals?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,

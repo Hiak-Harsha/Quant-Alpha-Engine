@@ -16,6 +16,8 @@ from quant_alpha.config import DATA_CACHE_DIR, FRED_SERIES, EngineSettings, ensu
 logger = logging.getLogger(__name__)
 
 FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+_FRED_BLOCKED_UNTIL: dict[str, float] = {}
+_FRED_COOLDOWN_SEC = 1800.0
 
 
 def _macro_cache_path(series_id: str) -> Path:
@@ -23,6 +25,17 @@ def _macro_cache_path(series_id: str) -> Path:
     folder = DATA_CACHE_DIR / "macro"
     folder.mkdir(parents=True, exist_ok=True)
     return folder / f"{series_id}.parquet"
+
+
+def _load_cached_macro(cpath: Path) -> pd.DataFrame:
+    if cpath.exists():
+        try:
+            cached = pd.read_parquet(cpath)
+            cached.index = pd.to_datetime(cached.index)
+            return cached
+        except Exception:
+            pass
+    return pd.DataFrame()
 
 
 def fetch_fred_macro(
@@ -38,24 +51,31 @@ def fetch_fred_macro(
     if use_cache and cpath.exists():
         age_hours = (time.time() - cpath.stat().st_mtime) / 3600.0
         if age_hours <= settings.cache_ttl_hours_daily:
-            try:
-                cached = pd.read_parquet(cpath)
-                cached.index = pd.to_datetime(cached.index)
+            cached = _load_cached_macro(cpath)
+            if not cached.empty:
                 return cached
-            except Exception:
-                pass
+
+    if time.time() < _FRED_BLOCKED_UNTIL.get(series_id, 0.0):
+        return _load_cached_macro(cpath)
 
     url = FRED_CSV_URL.format(series_id=series_id)
     try:
         resp = requests.get(
             url,
             timeout=timeout,
-            headers={"User-Agent": "QuantAlphaEngine/0.1 (research@quantalpha.local)"},
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Accept": "text/csv,text/plain,*/*",
+            },
         )
+        if resp.status_code in (403, 429):
+            _FRED_BLOCKED_UNTIL[series_id] = time.time() + _FRED_COOLDOWN_SEC
+            logger.info("FRED %s returned HTTP %s; using cached data for 30m.", series_id, resp.status_code)
+            return _load_cached_macro(cpath)
         resp.raise_for_status()
         df = pd.read_csv(io.StringIO(resp.text))
         if df.shape[1] < 2:
-            return pd.DataFrame()
+            return _load_cached_macro(cpath)
         date_col, val_col = df.columns[0], df.columns[1]
         df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
         df[series_id] = pd.to_numeric(df[val_col], errors="coerce")
@@ -66,14 +86,7 @@ def fetch_fred_macro(
         return out
     except Exception as exc:
         logger.warning("FRED fetch failed for %s: %s", series_id, exc)
-        if cpath.exists():
-            try:
-                cached = pd.read_parquet(cpath)
-                cached.index = pd.to_datetime(cached.index)
-                return cached
-            except Exception:
-                pass
-        return pd.DataFrame()
+        return _load_cached_macro(cpath)
 
 
 def load_all_macro_series(

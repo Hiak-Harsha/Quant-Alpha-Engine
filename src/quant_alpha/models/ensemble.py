@@ -99,22 +99,28 @@ def _learn_ensemble_weights(
         w = 1.0 / len(model_names)
         return {m: w for m in model_names}
 
-    # Combine positive-clipped IC score and non-negative Ridge meta-regression
-    ics = np.array([max(0.0, _compute_ic(valid[target_col].to_numpy(), valid[f"pred_vol_{m}"].to_numpy())) for m in model_names])
+    # Combine positive-clipped IC score and non-negative Ridge meta-regression, pruning non-positive OOS IC models
+    raw_ics = np.array([_compute_ic(valid[target_col].to_numpy(), valid[f"pred_vol_{m}"].to_numpy()) for m in model_names])
+    pos_mask = raw_ics > 0.0
+    ics = np.where(pos_mask, raw_ics, 0.0)
     try:
         meta = Ridge(alpha=50.0, positive=True, fit_intercept=False)
         meta.fit(valid[pred_cols].to_numpy(), valid[target_col].to_numpy())
-        ridge_w = np.maximum(0.0, meta.coef_)
+        ridge_w = np.where(pos_mask, np.maximum(0.0, meta.coef_), 0.0) if pos_mask.any() else np.maximum(0.0, meta.coef_)
     except Exception:
-        ridge_w = np.ones(len(model_names))
+        ridge_w = np.where(pos_mask, 1.0, 0.0) if pos_mask.any() else np.ones(len(model_names))
 
-    ic_norm = ics / ics.sum() if ics.sum() > 1e-6 else np.ones(len(model_names)) / len(model_names)
-    ridge_norm = ridge_w / ridge_w.sum() if ridge_w.sum() > 1e-6 else np.ones(len(model_names)) / len(model_names)
+    if pos_mask.any():
+        active_floor = pos_mask.astype(float) / float(pos_mask.sum())
+        ic_norm = ics / ics.sum() if ics.sum() > 1e-6 else active_floor
+        ridge_norm = ridge_w / ridge_w.sum() if ridge_w.sum() > 1e-6 else active_floor
+        blended = 0.5 * ic_norm + 0.5 * ridge_norm
+        blended = 0.90 * blended + 0.10 * active_floor
+    else:
+        ridge_norm = ridge_w / ridge_w.sum() if ridge_w.sum() > 1e-6 else np.ones(len(model_names)) / len(model_names)
+        blended = 0.85 * ridge_norm + 0.15 * (1.0 / len(model_names))
 
-    # Blend 50% IC weighting + 50% positive Ridge weights, with small floor for diversity
-    blended = 0.5 * ic_norm + 0.5 * ridge_norm
-    blended = 0.85 * blended + 0.15 * (1.0 / len(model_names))
-    blended = blended / blended.sum()
+    blended = blended / max(blended.sum(), 1e-12)
     return {m: round(float(w), 4) for m, w in zip(model_names, blended)}
 
 

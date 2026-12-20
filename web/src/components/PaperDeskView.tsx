@@ -69,6 +69,47 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
   const [growwTotpSecretInput, setGrowwTotpSecretInput] = useState<string>("");
   const [totpBusy, setTotpBusy] = useState<boolean>(false);
   const [reconBusy, setReconBusy] = useState<boolean>(false);
+  const [monitorStatus, setMonitorStatus] = useState<{
+    running: boolean;
+    account_id: string;
+    interval_sec: number;
+    ticks: number;
+    last_error: string | null;
+  } | null>(null);
+  const [monitorBusy, setMonitorBusy] = useState<boolean>(false);
+
+  async function refreshMonitorStatus() {
+    try {
+      const st = await api.getMonitorStatus();
+      setMonitorStatus(st);
+    } catch {
+      /* ignore transient */
+    }
+  }
+
+  async function handleToggleMonitor() {
+    setMonitorBusy(true);
+    setErrMsg(null);
+    try {
+      const st = monitorStatus?.running
+        ? await api.stopMonitor()
+        : await api.startMonitor(accountId, 15);
+      setMonitorStatus(st);
+      setStatusMsg(
+        st.running
+          ? `Background 15s L2 & SL/TP monitor started for '${st.account_id}'.`
+          : "Background execution monitor stopped.",
+      );
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Monitor toggle failed");
+    } finally {
+      setMonitorBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshMonitorStatus();
+  }, []);
   const [ordLimit, setOrdLimit] = useState<number>(0);
   const [ordStop, setOrdStop] = useState<number>(0);
   const [applySlippage, setApplySlippage] = useState<boolean>(true);
@@ -312,6 +353,18 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
           </button>
         </div>
         <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+          <button
+            className={`btn ${monitorStatus?.running ? "btn-primary" : ""}`}
+            disabled={monitorBusy}
+            onClick={handleToggleMonitor}
+          >
+            <RefreshCw size={14} />{" "}
+            {monitorBusy
+              ? "Updating..."
+              : monitorStatus?.running
+                ? `Stop Auto-Monitor (${monitorStatus.ticks} ticks)`
+                : "Start 15s Auto-Monitor"}
+          </button>
           <button className="btn" disabled={reconBusy} onClick={handleReconcileL2}>
             <RefreshCw size={14} /> {reconBusy ? "Reconciling..." : "Reconcile Live L2"}
           </button>

@@ -93,6 +93,19 @@ export function DeepDiveView({
     ask_depth_5_qty?: number;
   } | null>(null);
 
+  const [l2History, setL2History] = useState<
+    Array<{
+      id: number;
+      ts: number;
+      last_price: number;
+      mid_price: number;
+      micro_price: number;
+      spread_bps: number;
+      obi_l1: number;
+      obi_l5: number;
+    }>
+  >([]);
+
   useEffect(() => {
     let cancelled = false;
     api
@@ -102,6 +115,14 @@ export function DeepDiveView({
       })
       .catch(() => {
         if (!cancelled) setL2Data(null);
+      });
+    api
+      .getMarketL2History(ticker, 8)
+      .then((res) => {
+        if (!cancelled) setL2History(res.snapshots || []);
+      })
+      .catch(() => {
+        if (!cancelled) setL2History([]);
       });
     return () => {
       cancelled = true;
@@ -305,6 +326,37 @@ export function DeepDiveView({
                 <div className="muted" style={{ fontSize: "0.84rem" }}>
                   Live 5-level NSE/BSE order book depth activates automatically once your Groww session is connected in{" "}
                   <strong>Paper Trading → Groww Live Profile</strong> ({l2Data.error || "GROWW_ACCESS_TOKEN not active"}).
+                </div>
+              )}
+              {l2History.length > 0 && (
+                <div style={{ marginTop: "0.75rem", overflowX: "auto" }}>
+                  <div className="metric-label" style={{ marginBottom: "0.3rem" }}>
+                    Recorded L2 Snapshots ({l2History.length} latest)
+                  </div>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>LTP</th>
+                        <th>Micro-Price</th>
+                        <th>Spread (bps)</th>
+                        <th>OBI L1</th>
+                        <th>OBI L5</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {l2History.map((s) => (
+                        <tr key={s.id}>
+                          <td className="num">{new Date(s.ts * 1000).toLocaleTimeString()}</td>
+                          <td className="num">{Number(s.last_price).toFixed(2)}</td>
+                          <td className="num">{Number(s.micro_price).toFixed(4)}</td>
+                          <td className="num">{Number(s.spread_bps).toFixed(2)}</td>
+                          <td className={`num ${s.obi_l1 >= 0 ? "up" : "dn"}`}>{Number(s.obi_l1).toFixed(3)}</td>
+                          <td className={`num ${s.obi_l5 >= 0 ? "up" : "dn"}`}>{Number(s.obi_l5).toFixed(3)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>

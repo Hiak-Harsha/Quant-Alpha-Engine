@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Search, TrendingDown, TrendingUp } from "lucide-react";
+import { api } from "../api";
 import type { ScanResponse } from "../types";
 
 interface Props {
@@ -28,6 +29,44 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
   const [signalFilter, setSignalFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState<"composite_ret_pct" | "prob_up_pct" | "garch_vol_pct" | "alloc_pct" | "ticker">("composite_ret_pct");
   const [sortAsc, setSortAsc] = useState(false);
+  const [deriv, setDeriv] = useState<{
+    symbol: string;
+    available: boolean;
+    error?: string;
+    underlying_value?: number;
+    pcr_oi?: number;
+    pcr_volume?: number;
+    max_pain_strike?: number;
+    atm_iv_skew?: number;
+  } | null>(null);
+  const [fiiDii, setFiiDii] = useState<{
+    available: boolean;
+    rows: Array<Record<string, unknown>>;
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getIndiaDerivatives("NIFTY")
+      .then((res) => {
+        if (!cancelled) setDeriv(res);
+      })
+      .catch(() => {
+        if (!cancelled) setDeriv(null);
+      });
+    api
+      .getIndiaFiiDii()
+      .then((res) => {
+        if (!cancelled) setFiiDii(res);
+      })
+      .catch(() => {
+        if (!cancelled) setFiiDii(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const toggleSort = (col: typeof sortBy) => {
     if (sortBy === col) setSortAsc((p) => !p);
@@ -76,6 +115,47 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
 
   return (
     <div>
+      {/* Live NSE Derivatives & FII/DII Institutional Flow */}
+      {(deriv || fiiDii) && (
+        <div className="panel" style={{ marginBottom: "1rem" }}>
+          <div className="panel-head">
+            <h3 className="panel-title">NSE Derivatives &amp; FII/DII Institutional Flows</h3>
+            <span className={`badge ${deriv?.available || fiiDii?.available ? "badge-pos" : "badge-neut"}`}>
+              {deriv?.available || fiiDii?.available ? "NSE LIVE" : "STANDBY / RATE-LIMITED"}
+            </span>
+          </div>
+          <div className="kpi-grid">
+            <div className="metric-card">
+              <div className="metric-label">NIFTY PCR (OI / Vol)</div>
+              <div className="metric-value num">
+                {deriv?.available ? `${Number(deriv.pcr_oi || 0).toFixed(2)} / ${Number(deriv.pcr_volume || 0).toFixed(2)}` : "—"}
+              </div>
+              <div className="metric-sub muted">
+                {deriv?.available ? `Underlying: ${Number(deriv.underlying_value || 0).toLocaleString()}` : deriv?.error || "Using causal VIX/FX proxies"}
+              </div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Max Pain / ATM IV Skew</div>
+              <div className="metric-value num">
+                {deriv?.available ? `${Number(deriv.max_pain_strike || 0).toLocaleString()} | ${Number(deriv.atm_iv_skew || 0).toFixed(2)}` : "—"}
+              </div>
+              <div className="metric-sub muted">Options positioning gauge</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">FII / DII Cash Flow Rows</div>
+              <div className="metric-value num">
+                {fiiDii?.available ? fiiDii.rows.length : 0}
+              </div>
+              <div className="metric-sub muted">
+                {fiiDii?.available && fiiDii.rows.length > 0
+                  ? `${String(fiiDii.rows[0].category || "FII/DII")}: ${String(fiiDii.rows[0].netValue || "—")}`
+                  : fiiDii?.error || "Using causal USD/INR flow proxy"}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Market & Precious Metals Pulse Strip */}
       <div className="pulse-grid">
         {pulse.map((p) => (
