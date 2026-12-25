@@ -199,28 +199,60 @@ def _compute_option_chain_metrics(records: Dict[str, object]) -> Dict[str, objec
 
 
 def fetch_nse_option_chain_summary(symbol: str = "NIFTY", timeout: int = 8) -> Dict[str, object]:
-    """Fetch live NSE Option Chain summary (PCR, Max Pain, ATM IV skew) with graceful fallback."""
+    """Fetch live NSE Option Chain summary (PCR, Max Pain, ATM IV skew) via v3 API with fallback."""
     sym = str(symbol or "NIFTY").strip().upper()
     try:
         import requests
 
         sess = requests.Session()
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Accept": "application/json",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "application/json,text/plain,*/*",
+            "Accept-Language": "en-US,en;q=0.9",
             "Referer": "https://www.nseindia.com/option-chain",
         }
         sess.get("https://www.nseindia.com", headers=headers, timeout=timeout)
         is_index = sym in {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
-        endpoint = (
-            f"https://www.nseindia.com/api/option-chain-indices?symbol={sym}"
-            if is_index
-            else f"https://www.nseindia.com/api/option-chain-equities?symbol={sym}"
+        oc_type = "Indices" if is_index else "Equities"
+
+        records: Dict[str, object] = {}
+        expiry_used = ""
+
+        # Primary: NSE Option Chain v3 (contract-info -> nearest expiry)
+        ci_resp = sess.get(
+            f"https://www.nseindia.com/api/option-chain-contract-info?symbol={sym}",
+            headers=headers,
+            timeout=timeout,
         )
-        resp = sess.get(endpoint, headers=headers, timeout=timeout)
-        resp.raise_for_status()
-        payload = resp.json()
-        metrics = _compute_option_chain_metrics(payload.get("records", {}))
+        if ci_resp.status_code == 200:
+            expiries = ci_resp.json().get("expiryDates") or []
+            if expiries:
+                expiry_used = str(expiries[0])
+                v3_resp = sess.get(
+                    f"https://www.nseindia.com/api/option-chain-v3?type={oc_type}&symbol={sym}&expiry={expiry_used}",
+                    headers=headers,
+                    timeout=timeout,
+                )
+                if v3_resp.status_code == 200:
+                    records = v3_resp.json().get("records") or {}
+
+        # Fallback: legacy endpoint (in case NSE restores/mirrors it)
+        if not records:
+            endpoint = (
+                f"https://www.nseindia.com/api/option-chain-indices?symbol={sym}"
+                if is_index
+                else f"https://www.nseindia.com/api/option-chain-equities?symbol={sym}"
+            )
+            resp = sess.get(endpoint, headers=headers, timeout=timeout)
+            resp.raise_for_status()
+            records = resp.json().get("records") or {}
+
+        metrics = _compute_option_chain_metrics(records)
+        if expiry_used:
+            metrics["expiry_date"] = expiry_used
         return {"symbol": sym, **metrics}
     except Exception as exc:
         return {"symbol": sym, "available": False, "error": str(exc)}
