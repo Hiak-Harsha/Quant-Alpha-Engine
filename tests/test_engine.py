@@ -1522,6 +1522,15 @@ def test_regime_conditional_weights_and_champion_challenger_autotrain(tmp_path) 
     assert len(hist) == 1 and hist[0]["promoted"] == 1
     client = TestClient(app)
     assert client.get("/api/v1/models/autotrain/status").status_code == 200
+    assert client.post("/api/v1/models/autotrain/check?horizon=next_day").status_code == 200
+
+    # 5. Backtest CSV export reads parquet cleanly (no 404 when leaderboard.parquet exists)
+    from quant_alpha.config import ARTIFACTS_DIR
+
+    if (ARTIFACTS_DIR / "next_day" / "leaderboard.parquet").exists():
+        r_csv = client.get("/api/v1/backtest/export?horizon=next_day")
+        assert r_csv.status_code == 200
+        assert "Meta-Ensemble" in r_csv.text
 
 
 

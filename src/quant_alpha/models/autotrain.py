@@ -156,3 +156,50 @@ def get_autotrain_history(horizon: Optional[str] = None, limit: int = 50, db_pat
                 (safe_limit,),
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+def check_horizon_drift_and_log(horizon: str = "next_day", db_path=None) -> Dict[str, Any]:
+    """Compare live paper-ledger accuracy against OOS leaderboard baseline and return status."""
+    from quant_alpha.config import ARTIFACTS_DIR
+    from quant_alpha.paper.ledger import PaperLedger
+
+    baseline_hit = 50.0
+    baseline_metrics: Dict[str, float] = {}
+    lb_path = ARTIFACTS_DIR / horizon / "leaderboard.parquet"
+    if lb_path.exists():
+        try:
+            import pandas as pd
+
+            lb = pd.read_parquet(lb_path)
+            ens = lb[lb["strategy"] == "Meta-Ensemble (Blended)"]
+            if not ens.empty:
+                row = ens.iloc[0].to_dict()
+                baseline_hit = float(row.get("hit_rate_pct") or 50.0)
+                baseline_metrics = {
+                    "spearman_ic": float(row.get("spearman_ic") or 0.0),
+                    "sharpe": float(row.get("sharpe") or 0.0),
+                    "alpha_ann_pct": float(row.get("alpha_ann_pct") or 0.0),
+                    "max_drawdown_pct": float(row.get("max_drawdown_pct") or 0.0),
+                    "hit_rate_pct": baseline_hit,
+                }
+        except Exception:
+            pass
+
+    live_hit: Optional[float] = None
+    sample_count = 0
+    try:
+        ledger = PaperLedger()
+        rep = ledger.build_report()
+        sample_count = int(rep.get("matured_count") or 0)
+        if sample_count > 0 and rep.get("directional_accuracy_pct") is not None:
+            live_hit = float(rep["directional_accuracy_pct"])
+    except Exception:
+        pass
+
+    drift = compute_rolling_drift_status(live_hit, baseline_hit, sample_count)
+    return {
+        "horizon": horizon,
+        "baseline_metrics": baseline_metrics,
+        "drift": drift,
+        "history_count": len(get_autotrain_history(horizon=horizon, db_path=db_path)),
+    }

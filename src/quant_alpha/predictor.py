@@ -316,7 +316,14 @@ def predict_asset(
     atr_pct = float(latest_row["atr_14_pct"].iloc[0]) if pd.notna(latest_row["atr_14_pct"].iloc[0]) else 0.015
 
     model_names: List[str] = bundle["model_names"]
-    weights: Dict[str, float] = bundle["ensemble_weights"]
+    global_weights: Dict[str, float] = bundle["ensemble_weights"]
+    reg_state = int(round(float(latest_row["regime_state"].iloc[0]))) if "regime_state" in latest_row.columns else 1
+    reg_weights_map = bundle.get("regime_weights") or {}
+    weights: Dict[str, float] = (
+        reg_weights_map.get(reg_state)
+        or reg_weights_map.get(str(reg_state))
+        or global_weights
+    )
     final_models: Dict[str, Any] = bundle["final_models"]
 
     breakdown: List[Dict[str, Any]] = []
@@ -326,10 +333,14 @@ def predict_asset(
 
     for m in model_names:
         reg_m, clf_m = final_models[m]
-        p_vol = float(np.clip(reg_m.predict(X_live)[0], -3.0, 3.0))
-        p_up = float(clf_m.predict_proba(X_live)[0, 1])
+        raw_pv = float(reg_m.predict(X_live)[0])
+        raw_pu = float(clf_m.predict_proba(X_live)[0, 1])
+        p_vol = float(np.clip(raw_pv, -3.0, 3.0)) if np.isfinite(raw_pv) else 0.0
+        p_up = float(np.clip(raw_pu, 0.01, 0.99)) if np.isfinite(raw_pu) else 0.5
         p_ret = p_vol * horizon_vol * 100.0
-        w = float(weights.get(m, 1.0 / len(model_names)))
+        w = float(weights.get(m, 0.0))
+        if not np.isfinite(w) or w < 0.0:
+            w = 0.0
         pred_vols.append(p_vol)
         prob_ups.append(p_up)
         w_list.append(w)

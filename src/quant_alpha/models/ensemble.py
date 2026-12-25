@@ -50,6 +50,7 @@ class MultiModelEnsembleResult:
     ticker_to_id: Dict[str, float] = field(default_factory=dict)
     shap_importance: pd.DataFrame = field(default_factory=pd.DataFrame)
     holdout_predictions: pd.DataFrame = field(default_factory=pd.DataFrame)
+    regime_weights: Dict[int, Dict[str, float]] = field(default_factory=dict)
 
 
 def _compute_ic(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -404,6 +405,7 @@ def train_and_evaluate_walkforward(
         ticker_to_id=dataset.ticker_to_id,
         shap_importance=shap_df,
         holdout_predictions=holdout_df,
+        regime_weights=regime_weights,
     )
 
     if save_artifacts:
@@ -424,6 +426,7 @@ def save_ensemble_artifacts(result: MultiModelEnsembleResult) -> Path:
             "feature_cols": result.feature_cols,
             "model_names": result.model_names,
             "ensemble_weights": result.ensemble_weights,
+            "regime_weights": result.regime_weights,
             "tuned_params": result.tuned_params,
             "final_models": result.final_models,
             "final_regime_detector": result.final_regime_detector,
@@ -445,6 +448,7 @@ def save_ensemble_artifacts(result: MultiModelEnsembleResult) -> Path:
                 "horizon_name": result.horizon_name,
                 "model_names": result.model_names,
                 "ensemble_weights": result.ensemble_weights,
+                "regime_weights": {str(k): v for k, v in result.regime_weights.items()},
                 "tuned_params": result.tuned_params,
                 "n_oof_rows": int(len(result.oof_predictions)),
                 "n_holdout_rows": int(len(result.holdout_predictions)),
