@@ -124,6 +124,29 @@ def _learn_ensemble_weights(
     return {m: round(float(w), 4) for m, w in zip(model_names, blended)}
 
 
+def _learn_regime_conditional_weights(
+    oof_df: pd.DataFrame,
+    model_names: List[str],
+    regime_col: str = "regime_state",
+    target_col: str = "target_vol_norm_ret",
+    min_regime_rows: int = 100,
+) -> Dict[int, Dict[str, float]]:
+    """Learn strictly causal, negative-IC-pruned model weights per HMM regime."""
+    global_w = _learn_ensemble_weights(oof_df, model_names, target_col=target_col)
+    if regime_col not in oof_df.columns:
+        return {0: global_w, 1: global_w, 2: global_w}
+
+    reg_weights: Dict[int, Dict[str, float]] = {}
+    reg_vals = oof_df[regime_col].round().fillna(1).astype(int)
+    for r_state in (0, 1, 2):
+        sub = oof_df.loc[reg_vals == r_state]
+        if len(sub) >= min_regime_rows:
+            reg_weights[r_state] = _learn_ensemble_weights(sub, model_names, target_col=target_col)
+        else:
+            reg_weights[r_state] = dict(global_w)
+    return reg_weights
+
+
 def _compute_global_shap(
     lgb_regressor: Any,
     X_sample: pd.DataFrame,
@@ -271,16 +294,31 @@ def train_and_evaluate_walkforward(
         prior_mask = oof_df["fold"] < fid
         if prior_mask.sum() >= 50:
             fold_w = _learn_ensemble_weights(oof_df.loc[prior_mask], models, target_col="target_vol_norm_ret")
+            fold_reg_w = _learn_regime_conditional_weights(
+                oof_df.loc[prior_mask], models, regime_col="regime_state", target_col="target_vol_norm_ret"
+            )
         else:
             fold_w = equal_w
-        w_vec_f = np.array([fold_w[m] for m in models])
+            fold_reg_w = {0: equal_w, 1: equal_w, 2: equal_w}
+
         vol_mat_f = np.column_stack([oof_df.loc[fold_mask, f"pred_vol_{m}"].to_numpy() for m in models])
         prob_mat_f = np.column_stack([oof_df.loc[fold_mask, f"prob_up_{m}"].to_numpy() for m in models])
-        oof_df.loc[fold_mask, "pred_vol_ensemble"] = vol_mat_f @ w_vec_f
-        oof_df.loc[fold_mask, "prob_up_ensemble"] = prob_mat_f @ w_vec_f
+        if "regime_state" in oof_df.columns and prior_mask.sum() >= 150:
+            r_arr = oof_df.loc[fold_mask, "regime_state"].round().fillna(1).astype(int).to_numpy()
+            w_mat = np.vstack([[fold_reg_w.get(int(rv), fold_w)[m] for m in models] for rv in r_arr])
+            oof_df.loc[fold_mask, "pred_vol_ensemble"] = np.sum(vol_mat_f * w_mat, axis=1)
+            oof_df.loc[fold_mask, "prob_up_ensemble"] = np.sum(prob_mat_f * w_mat, axis=1)
+        else:
+            w_vec_f = np.array([fold_w[m] for m in models])
+            oof_df.loc[fold_mask, "pred_vol_ensemble"] = vol_mat_f @ w_vec_f
+            oof_df.loc[fold_mask, "prob_up_ensemble"] = prob_mat_f @ w_vec_f
 
-    # Production ensemble weights learned across all OOF history for future live inference
+    # Production ensemble weights (global + per-regime) learned across all OOF history
     weights = _learn_ensemble_weights(oof_df, models, target_col="target_vol_norm_ret")
+    regime_weights = _learn_regime_conditional_weights(
+        oof_df, models, regime_col="regime_state", target_col="target_vol_norm_ret"
+    )
+    logger.info("Learned regime-conditional weights for %d regimes.", len(regime_weights))
 
     vol_preds_mat = np.column_stack([oof_df[f"pred_vol_{m}"].to_numpy() for m in models])
     oof_df["pred_ret_ensemble"] = oof_df["pred_vol_ensemble"] * oof_df["horizon_vol"]

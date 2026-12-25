@@ -1470,6 +1470,60 @@ def test_opening_gap_geo_shocks_news_db_and_multi_quote(tmp_path, monkeypatch) -
     assert len(qc["sources_used"]) == 3
 
 
+def test_regime_conditional_weights_and_champion_challenger_autotrain(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+    from quant_alpha.models.autotrain import (
+        compute_rolling_drift_status,
+        evaluate_challenger_promotion,
+        get_autotrain_history,
+        record_autotrain_event,
+    )
+    from quant_alpha.models.ensemble import _learn_regime_conditional_weights
+
+    # 1. Regime-conditional weighting adapts per regime
+    rng = np.random.default_rng(42)
+    n = 300
+    target = rng.normal(0.0, 1.0, size=n)
+    regime = np.array([0] * 150 + [2] * 150)
+    # m1 tracks target in regime 0, m2 tracks target in regime 2
+    m1 = np.where(regime == 0, target + rng.normal(0, 0.2, n), -target + rng.normal(0, 0.5, n))
+    m2 = np.where(regime == 2, target + rng.normal(0, 0.2, n), -target + rng.normal(0, 0.5, n))
+    oof = pd.DataFrame(
+        {"target_vol_norm_ret": target, "regime_state": regime, "pred_vol_m1": m1, "pred_vol_m2": m2}
+    )
+    rw = _learn_regime_conditional_weights(oof, ["m1", "m2"], min_regime_rows=100)
+    assert rw[0]["m1"] > rw[0]["m2"]
+    assert rw[2]["m2"] > rw[2]["m1"]
+    assert rw[0]["m2"] == 0.0 and rw[2]["m1"] == 0.0
+
+    # 2. Champion-Challenger promotion gate
+    champ = {"spearman_ic": 0.05, "sharpe": 0.90, "alpha_ann_pct": 4.0, "max_drawdown_pct": -10.0}
+    better = {"spearman_ic": 0.08, "sharpe": 1.25, "alpha_ann_pct": 7.5, "max_drawdown_pct": -9.0}
+    worse = {"spearman_ic": 0.09, "sharpe": 0.85, "alpha_ann_pct": 2.0, "max_drawdown_pct": -15.0}
+    d_yes = evaluate_challenger_promotion(champ, better)
+    d_no = evaluate_challenger_promotion(champ, worse)
+    assert d_yes["promote"] is True and d_yes["verdict"] == "PROMOTE_CHALLENGER"
+    assert d_no["promote"] is False and d_no["verdict"] == "KEEP_CHAMPION"
+
+    # 3. Drift detector
+    dr_wait = compute_rolling_drift_status(48.0, 54.0, sample_count=5, min_samples=20)
+    dr_hit = compute_rolling_drift_status(46.0, 54.0, sample_count=30, min_samples=20, max_decay_pct=5.0)
+    dr_ok = compute_rolling_drift_status(53.0, 54.0, sample_count=30, min_samples=20, max_decay_pct=5.0)
+    assert dr_wait["retrain_recommended"] is False
+    assert dr_hit["retrain_recommended"] is True and dr_hit["status"] == "DRIFT_DETECTED"
+    assert dr_ok["retrain_recommended"] is False and dr_ok["status"] == "HEALTHY"
+
+    # 4. SQLite persistence & API endpoint
+    db = tmp_path / "auto.db"
+    assert record_autotrain_event("next_day", d_yes, champ, better, db_path=db)
+    hist = get_autotrain_history(horizon="next_day", db_path=db)
+    assert len(hist) == 1 and hist[0]["promoted"] == 1
+    client = TestClient(app)
+    assert client.get("/api/v1/models/autotrain/status").status_code == 200
+
+
 
 
 

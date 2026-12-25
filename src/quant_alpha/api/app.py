@@ -47,6 +47,7 @@ from quant_alpha.features.registry import evaluate_feature_registry
 from quant_alpha.features.sentiment import score_news_dataframe
 from quant_alpha.features.shock_events import get_news_event_history, record_news_events
 from quant_alpha.markets import INDIA_MARKET, US_MARKET
+from quant_alpha.models.autotrain import get_autotrain_history
 from quant_alpha.models.ensemble import load_ensemble_artifacts
 from quant_alpha.models.opening_gap import predict_next_opening_gap
 from quant_alpha.models.registry import ModelRegistry
@@ -975,6 +976,13 @@ def create_app() -> FastAPI:
                 "us": US_MARKET.session_status(),
             }
         )
+
+    @api.get("/api/v1/models/autotrain/status")
+    def api_v1_models_autotrain_status(
+        horizon: Optional[str] = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> Dict[str, Any]:
+        return _clean_value({"events": get_autotrain_history(horizon=horizon, limit=limit)})
 
     @api.get("/api/v1/models/registry")
     def api_v1_models_registry(horizon: Optional[str] = Query(default=None)) -> Dict[str, Any]:
