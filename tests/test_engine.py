@@ -1533,6 +1533,63 @@ def test_regime_conditional_weights_and_champion_challenger_autotrain(tmp_path) 
         assert "Meta-Ensemble" in r_csv.text
 
 
+def test_autotrain_retrain_promote_reject_and_hot_reload(tmp_path, monkeypatch) -> None:
+    import types
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.api.app import app
+    from quant_alpha.backtest import engine as bt_mod
+    from quant_alpha.data import macro_feed, market_feed
+    from quant_alpha.features import pipeline as pipe_mod
+    from quant_alpha.models import autotrain
+    from quant_alpha.models import ensemble as ens_mod
+
+    db = tmp_path / "auto_cycle.db"
+    saved_calls = []
+    reloaded = []
+
+    monkeypatch.setattr(market_feed, "fetch_universe_ohlcv", lambda *a, **kw: {})
+    monkeypatch.setattr(macro_feed, "load_all_macro_series", lambda *a, **kw: pd.DataFrame())
+    monkeypatch.setattr(pipe_mod, "build_universe_dataset", lambda *a, **kw: object())
+    monkeypatch.setattr(
+        ens_mod,
+        "train_and_evaluate_walkforward",
+        lambda *a, **kw: types.SimpleNamespace(oof_predictions=pd.DataFrame(), model_names=["m1"]),
+    )
+    monkeypatch.setattr(ens_mod, "save_ensemble_artifacts", lambda res: saved_calls.append(res))
+    monkeypatch.setattr(autotrain, "_persist_backtest_outputs", lambda h, bt: None)
+
+    champ_m = {"spearman_ic": 0.05, "sharpe": 0.90, "alpha_ann_pct": 4.0, "max_drawdown_pct": -10.0}
+    monkeypatch.setattr(autotrain, "_load_champion_metrics", lambda h: champ_m)
+
+    # Case 1: Weak Challenger -> MUST reject & NOT overwrite Champion
+    weak_lb = pd.DataFrame(
+        [{"strategy": "Meta-Ensemble (Blended)", "spearman_ic": 0.04, "sharpe": 0.70, "alpha_ann_pct": 1.0, "max_drawdown_pct": -14.0}]
+    )
+    monkeypatch.setattr(bt_mod, "run_backtest_comparison", lambda *a, **kw: types.SimpleNamespace(leaderboard=weak_lb))
+    res_rej = autotrain.run_champion_challenger_retrain(
+        horizon="next_day", on_promote=lambda h: reloaded.append(h), db_path=db
+    )
+    assert res_rej["promoted"] is False
+    assert len(saved_calls) == 0 and len(reloaded) == 0
+
+    # Case 2: Strong Challenger -> MUST promote, persist, and hot-reload
+    strong_lb = pd.DataFrame(
+        [{"strategy": "Meta-Ensemble (Blended)", "spearman_ic": 0.09, "sharpe": 1.45, "alpha_ann_pct": 8.5, "max_drawdown_pct": -8.0}]
+    )
+    monkeypatch.setattr(bt_mod, "run_backtest_comparison", lambda *a, **kw: types.SimpleNamespace(leaderboard=strong_lb))
+    res_ok = autotrain.run_champion_challenger_retrain(
+        horizon="next_day", on_promote=lambda h: reloaded.append(h), db_path=db
+    )
+    assert res_ok["promoted"] is True
+    assert len(saved_calls) == 1 and reloaded == ["next_day"]
+
+    client = TestClient(app)
+    st = client.get("/api/v1/models/autotrain/status").json()
+    assert "scheduler" in st and "scheduler_running" in st["scheduler"]
+
+
 
 
 

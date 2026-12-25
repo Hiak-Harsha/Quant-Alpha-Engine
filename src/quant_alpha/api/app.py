@@ -47,7 +47,11 @@ from quant_alpha.features.registry import evaluate_feature_registry
 from quant_alpha.features.sentiment import score_news_dataframe
 from quant_alpha.features.shock_events import get_news_event_history, record_news_events
 from quant_alpha.markets import INDIA_MARKET, US_MARKET
-from quant_alpha.models.autotrain import check_horizon_drift_and_log, get_autotrain_history
+from quant_alpha.models.autotrain import (
+    AUTOTRAIN_SCHEDULER,
+    check_horizon_drift_and_log,
+    get_autotrain_history,
+)
 from quant_alpha.models.ensemble import load_ensemble_artifacts
 from quant_alpha.models.opening_gap import predict_next_opening_gap
 from quant_alpha.models.registry import ModelRegistry
@@ -123,6 +127,14 @@ class _RuntimeState:
         self.predictions_lab_cache: Dict[str, Dict[str, Any]] = {}
         self.asset_horizons_cache: Dict[str, Dict[str, Any]] = {}
         self.refreshing_scans: set[str] = set()
+
+    def hot_reload_horizon(self, horizon: str) -> None:
+        self.bundles.pop(horizon, None)
+        self.backtest_cache.pop(horizon, None)
+        self.factors_cache.pop(horizon, None)
+        self.predictions_lab_cache.pop(horizon, None)
+        self.asset_horizons_cache.clear()
+        self.asset_reports.clear()
 
     def get_bundle(self, horizon: str) -> Dict[str, Any]:
         if horizon not in HORIZON_CONFIGS:
@@ -300,6 +312,7 @@ def create_app() -> FastAPI:
 
         return await call_next(request)
     state = _RuntimeState()
+    AUTOTRAIN_SCHEDULER.set_on_promote(state.hot_reload_horizon)
 
     @api.get("/api/health")
     def health() -> Dict[str, Any]:
@@ -987,11 +1000,34 @@ def create_app() -> FastAPI:
         horizon: Optional[str] = Query(default=None),
         limit: int = Query(default=50, ge=1, le=200),
     ) -> Dict[str, Any]:
-        return _clean_value({"events": get_autotrain_history(horizon=horizon, limit=limit)})
+        return _clean_value(
+            {
+                "scheduler": AUTOTRAIN_SCHEDULER.status(),
+                "events": get_autotrain_history(horizon=horizon, limit=limit),
+            }
+        )
 
     @api.post("/api/v1/models/autotrain/check")
     def api_v1_models_autotrain_check(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
         return _clean_value(check_horizon_drift_and_log(horizon=horizon))
+
+    @api.post("/api/v1/models/autotrain/run")
+    def api_v1_models_autotrain_run(
+        horizon: str = Query(default="next_day"),
+        universe: str = Query(default="india_market_gold_silver"),
+    ) -> Dict[str, Any]:
+        return _clean_value(AUTOTRAIN_SCHEDULER.run_once_async(horizon=horizon, universe=universe))
+
+    @api.post("/api/v1/models/autotrain/schedule/start")
+    def api_v1_models_autotrain_schedule_start(
+        interval_hours: float = Query(default=168.0, ge=1.0, le=720.0),
+        universe: str = Query(default="india_market_gold_silver"),
+    ) -> Dict[str, Any]:
+        return _clean_value(AUTOTRAIN_SCHEDULER.start(universe=universe, interval_hours=interval_hours))
+
+    @api.post("/api/v1/models/autotrain/schedule/stop")
+    def api_v1_models_autotrain_schedule_stop() -> Dict[str, Any]:
+        return _clean_value(AUTOTRAIN_SCHEDULER.stop())
 
     @api.get("/api/v1/models/registry")
     def api_v1_models_registry(horizon: Optional[str] = Query(default=None)) -> Dict[str, Any]:

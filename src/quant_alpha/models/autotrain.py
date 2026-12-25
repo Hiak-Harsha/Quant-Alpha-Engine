@@ -203,3 +203,260 @@ def check_horizon_drift_and_log(horizon: str = "next_day", db_path=None) -> Dict
         "drift": drift,
         "history_count": len(get_autotrain_history(horizon=horizon, db_path=db_path)),
     }
+
+
+def _load_champion_metrics(horizon: str) -> Optional[Dict[str, float]]:
+    """Read active Champion Meta-Ensemble OOS metrics from artifacts/<horizon>/leaderboard.parquet."""
+    import pandas as pd
+
+    from quant_alpha.config import ARTIFACTS_DIR
+
+    lb_path = ARTIFACTS_DIR / horizon / "leaderboard.parquet"
+    if not lb_path.exists():
+        return None
+    try:
+        lb = pd.read_parquet(lb_path)
+        ens = lb[lb["strategy"] == "Meta-Ensemble (Blended)"]
+        if ens.empty:
+            return None
+        row = ens.iloc[0].to_dict()
+        return {
+            "spearman_ic": float(row.get("spearman_ic") or 0.0),
+            "sharpe": float(row.get("sharpe") or 0.0),
+            "alpha_ann_pct": float(row.get("alpha_ann_pct") or 0.0),
+            "max_drawdown_pct": float(row.get("max_drawdown_pct") or 0.0),
+            "hit_rate_pct": float(row.get("hit_rate_pct") or 0.0),
+            "hac_t_stat": float(row.get("hac_t_stat") or 0.0),
+            "dsr_prob": float(row.get("dsr_prob") or 0.0),
+        }
+    except Exception:
+        return None
+
+
+def _persist_backtest_outputs(horizon: str, bt: Any) -> None:
+    """Save leaderboard, equity curves, drawdowns, and per-asset summary alongside the promoted bundle."""
+    from quant_alpha.config import ARTIFACTS_DIR
+
+    out_dir = ARTIFACTS_DIR / horizon
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if bt.leaderboard is not None and not bt.leaderboard.empty:
+        bt.leaderboard.to_parquet(out_dir / "leaderboard.parquet", index=False)
+    if bt.equity_curves is not None and not bt.equity_curves.empty:
+        bt.equity_curves.to_parquet(out_dir / "equity_curves.parquet")
+    if bt.drawdown_curves is not None and not bt.drawdown_curves.empty:
+        bt.drawdown_curves.to_parquet(out_dir / "drawdown_curves.parquet")
+    if bt.per_asset_summary is not None and not bt.per_asset_summary.empty:
+        bt.per_asset_summary.to_parquet(out_dir / "per_asset_summary.parquet", index=False)
+
+
+def run_champion_challenger_retrain(
+    horizon: str = "next_day",
+    universe: str = "india_market_gold_silver",
+    tune: bool = False,
+    n_trials: int = 10,
+    on_promote=None,
+    db_path=None,
+) -> Dict[str, Any]:
+    """Train a fresh Challenger, compare strictly vs. Champion OOS, and promote only if better."""
+    from quant_alpha.backtest.engine import run_backtest_comparison
+    from quant_alpha.config import GLOBAL_DRIVERS, HORIZON_CONFIGS, UNIVERSES, EngineSettings
+    from quant_alpha.data.macro_feed import load_all_macro_series
+    from quant_alpha.data.market_feed import fetch_universe_ohlcv
+    from quant_alpha.features.pipeline import build_universe_dataset
+    from quant_alpha.models.ensemble import save_ensemble_artifacts, train_and_evaluate_walkforward
+
+    if horizon not in HORIZON_CONFIGS:
+        raise ValueError(f"Unknown horizon '{horizon}'.")
+
+    hcfg = HORIZON_CONFIGS[horizon]
+    settings = EngineSettings()
+    champion_metrics = _load_champion_metrics(horizon)
+
+    tickers = list(UNIVERSES.get(universe, UNIVERSES["india_market_gold_silver"]))
+    fetch_list = list(dict.fromkeys(tickers + list(GLOBAL_DRIVERS)))
+    ohlcv_map = fetch_universe_ohlcv(fetch_list, period=hcfg.period, interval=hcfg.interval, settings=settings)
+    macro_df = load_all_macro_series(use_cache=True, settings=settings)
+    dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
+
+    # Train Challenger in memory first (save_artifacts=False) so Champion is NEVER clobbered by a worse model
+    ens_res = train_and_evaluate_walkforward(
+        dataset=dataset,
+        horizon_cfg=hcfg,
+        tune=tune,
+        n_optuna_trials=n_trials,
+        save_artifacts=False,
+    )
+    bt = run_backtest_comparison(ens_res.oof_predictions, ens_res.model_names, hcfg, settings)
+    ens_row = bt.leaderboard[bt.leaderboard["strategy"] == "Meta-Ensemble (Blended)"]
+    challenger_raw = ens_row.iloc[0].to_dict() if not ens_row.empty else {}
+    challenger_metrics = {
+        "spearman_ic": float(challenger_raw.get("spearman_ic") or 0.0),
+        "sharpe": float(challenger_raw.get("sharpe") or 0.0),
+        "alpha_ann_pct": float(challenger_raw.get("alpha_ann_pct") or 0.0),
+        "max_drawdown_pct": float(challenger_raw.get("max_drawdown_pct") or 0.0),
+        "hit_rate_pct": float(challenger_raw.get("hit_rate_pct") or 0.0),
+        "hac_t_stat": float(challenger_raw.get("hac_t_stat") or 0.0),
+        "dsr_prob": float(challenger_raw.get("dsr_prob") or 0.0),
+    }
+
+    if champion_metrics is None:
+        decision = {
+            "promote": True,
+            "verdict": "PROMOTE_INITIAL",
+            "ic_delta": round(challenger_metrics["spearman_ic"], 4),
+            "sharpe_delta": round(challenger_metrics["sharpe"], 3),
+            "alpha_delta_pct": round(challenger_metrics["alpha_ann_pct"], 2),
+            "reasons": ["No existing Champion found; promoting initial trained bundle"],
+        }
+    else:
+        decision = evaluate_challenger_promotion(champion_metrics, challenger_metrics)
+
+    promoted = bool(decision["promote"])
+    if promoted:
+        save_ensemble_artifacts(ens_res)
+        _persist_backtest_outputs(horizon, bt)
+        if callable(on_promote):
+            on_promote(horizon)
+
+    record_autotrain_event(
+        horizon=horizon,
+        decision=decision,
+        champion_metrics=champion_metrics or {},
+        challenger_metrics=challenger_metrics,
+        db_path=db_path,
+    )
+    return {
+        "horizon": horizon,
+        "universe": universe,
+        "promoted": promoted,
+        "decision": decision,
+        "champion_metrics": champion_metrics,
+        "challenger_metrics": challenger_metrics,
+    }
+
+
+class AutoRetrainScheduler:
+    """Thread-safe background scheduler running periodic Champion-Challenger retraining cycles."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._running_job = False
+        self._horizons: List[str] = ["intraday", "next_day", "swing", "longterm"]
+        self._universe: str = "india_market_gold_silver"
+        self._interval_hours: float = 168.0
+        self._cycles: int = 0
+        self._last_error: Optional[str] = None
+        self._last_result: Optional[Dict[str, Any]] = None
+        self._on_promote = None
+
+    def set_on_promote(self, callback) -> None:
+        self._on_promote = callback
+
+    def run_once_async(self, horizon: str, universe: str = "india_market_gold_silver") -> Dict[str, Any]:
+        import threading
+
+        with self._lock:
+            if self._running_job:
+                return {"started": False, "reason": "A retraining cycle is already running.", "status": self._status_unlocked()}
+            self._running_job = True
+
+        def _worker() -> None:
+            try:
+                res = run_champion_challenger_retrain(
+                    horizon=horizon,
+                    universe=universe,
+                    tune=False,
+                    on_promote=self._on_promote,
+                )
+                with self._lock:
+                    self._cycles += 1
+                    self._last_result = res
+                    self._last_error = None
+            except Exception as exc:
+                with self._lock:
+                    self._last_error = str(exc)
+            finally:
+                with self._lock:
+                    self._running_job = False
+
+        threading.Thread(target=_worker, name=f"qa-autotrain-{horizon}", daemon=True).start()
+        return {"started": True, "horizon": horizon, "universe": universe, "status": self.status()}
+
+    def start(
+        self,
+        horizons: Optional[List[str]] = None,
+        universe: str = "india_market_gold_silver",
+        interval_hours: float = 168.0,
+    ) -> Dict[str, Any]:
+        import threading
+
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return self._status_unlocked()
+            self._horizons = list(horizons or ["intraday", "next_day", "swing", "longterm"])
+            self._universe = universe
+            self._interval_hours = max(1.0, float(interval_hours))
+            self._stop_event.clear()
+            self._thread = threading.Thread(target=self._loop, name="qa-autotrain-sched", daemon=True)
+            self._thread.start()
+        return self.status()
+
+    def stop(self) -> Dict[str, Any]:
+        with self._lock:
+            self._stop_event.set()
+            t = self._thread
+        if t is not None and t.is_alive():
+            t.join(timeout=3.0)
+        return self.status()
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            # Wait first so starting the scheduler doesn't immediately spike CPU
+            if self._stop_event.wait(self._interval_hours * 3600.0):
+                break
+            for h in list(self._horizons):
+                if self._stop_event.is_set():
+                    break
+                try:
+                    with self._lock:
+                        self._running_job = True
+                    res = run_champion_challenger_retrain(
+                        horizon=h,
+                        universe=self._universe,
+                        tune=False,
+                        on_promote=self._on_promote,
+                    )
+                    with self._lock:
+                        self._cycles += 1
+                        self._last_result = res
+                        self._last_error = None
+                except Exception as exc:
+                    with self._lock:
+                        self._last_error = str(exc)
+                finally:
+                    with self._lock:
+                        self._running_job = False
+
+    def _status_unlocked(self) -> Dict[str, Any]:
+        sched_alive = self._thread is not None and self._thread.is_alive()
+        return {
+            "scheduler_running": sched_alive,
+            "job_running": self._running_job,
+            "horizons": list(self._horizons),
+            "universe": self._universe,
+            "interval_hours": self._interval_hours,
+            "cycles": self._cycles,
+            "last_error": self._last_error,
+            "last_result": self._last_result,
+        }
+
+    def status(self) -> Dict[str, Any]:
+        with self._lock:
+            return self._status_unlocked()
+
+
+AUTOTRAIN_SCHEDULER = AutoRetrainScheduler()
