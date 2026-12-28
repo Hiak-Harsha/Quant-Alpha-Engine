@@ -106,6 +106,28 @@ HORIZON_CONFIGS: Dict[str, HorizonConfig] = {
 
 # Diversified multi-asset universes (India & Precious Metals default)
 UNIVERSES: Dict[str, List[str]] = {
+    "india_it_leaders": [
+        "^CNXIT", "INFY.NS", "HCLTECH.NS", "TCS.NS", "WIPRO.NS",
+        "TECHM.NS", "PERSISTENT.NS", "COFORGE.NS", "OFSS.NS", "MPHASIS.NS",
+        "LTTS.NS", "USDINR=X", "QQQ", "XLK",
+    ],
+    "india_bullion_rates": [
+        "GOLDBEES.NS", "HDFCGOLD.NS", "GOLDCASE.NS",
+        "SILVERBEES.NS", "SILVER.NS", "SILVERIETF.NS", "HDFCSILVER.NS",
+        "GLD", "SLV", "GC=F", "SI=F", "USDINR=X", "UUP", "IEF",
+    ],
+    "india_banking_fin": [
+        "^NSEBANK", "BANKBEES.NS", "HDFCBANK.NS", "ICICIBANK.NS", "SBIN.NS",
+        "KOTAKBANK.NS", "AXISBANK.NS", "BAJFINANCE.NS", "BAJAJFINSV.NS", "JIOFIN.NS",
+        "SHRIRAMFIN.NS", "CHOLAFIN.NS", "MUTHOOTFIN.NS", "INDUSINDBK.NS",
+        "BANKBARODA.NS", "PNB.NS", "CANBK.NS",
+    ],
+    "india_auto_defense_infra": [
+        "M&M.NS", "MARUTI.NS", "TMPV.NS", "BAJAJ-AUTO.NS", "EICHERMOT.NS",
+        "HEROMOTOCO.NS", "TVSMOTOR.NS", "ASHOKLEY.NS", "HAL.NS", "BEL.NS",
+        "MAZDOCK.NS", "BDL.NS", "LT.NS", "SIEMENS.NS", "ABB.NS", "CGPOWER.NS",
+        "NTPC.NS", "TATAPOWER.NS", "IRFC.NS", "RVNL.NS",
+    ],
     "india_nifty100_growth": [
         # Indian Indices & Broad Market ETFs
         "^NSEI", "^NSEBANK", "^CNXIT", "NIFTYBEES.NS", "BANKBEES.NS", "JUNIORBEES.NS", "MID150BEES.NS", "INDA",

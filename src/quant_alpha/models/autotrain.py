@@ -319,6 +319,16 @@ def run_champion_challenger_retrain(
         _persist_backtest_outputs(horizon, bt)
         if callable(on_promote):
             on_promote(horizon)
+        try:
+            from quant_alpha.alerts import dispatch_alert
+
+            dispatch_alert(
+                "MODEL_PROMOTED",
+                f"Champion promoted for {horizon} ({universe})",
+                f"IC Δ={decision['ic_delta']:+.4f}, Sharpe Δ={decision['sharpe_delta']:+.3f}, Alpha Δ={decision['alpha_delta_pct']:+.2f}%/yr",
+            )
+        except Exception:
+            pass
 
     record_autotrain_event(
         horizon=horizon,

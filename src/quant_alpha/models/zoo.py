@@ -31,6 +31,7 @@ MODEL_DISPLAY_NAMES: Dict[str, str] = {
     "neural_mlp": "Regularized Neural MLP",
     "classical_quant": "Classical Multi-Signal Quant",
     "cs_alpha": "Cross-Sectional & HFT Flow Alpha",
+    "lgbm_rank_alpha": "LightGBM Robust Huber Alpha",
 }
 
 
@@ -234,6 +235,40 @@ def build_model_pair(
 
     if model_name == "cs_alpha":
         return CrossSectionalFactorRegressor(), CrossSectionalFactorClassifier()
+
+    if model_name == "lgbm_rank_alpha":
+        return (
+            LGBMRegressor(
+                objective="huber",
+                alpha=float(p.get("huber_alpha", 1.35)),
+                n_estimators=int(p.get("n_estimators", 260)),
+                learning_rate=float(p.get("learning_rate", 0.025)),
+                num_leaves=int(p.get("num_leaves", 15)),
+                min_child_samples=int(p.get("min_child_samples", 80)),
+                subsample=float(p.get("subsample", 0.75)),
+                subsample_freq=1,
+                colsample_bytree=float(p.get("colsample_bytree", 0.65)),
+                reg_alpha=float(p.get("reg_alpha", 1.5)),
+                reg_lambda=float(p.get("reg_lambda", 8.0)),
+                n_jobs=-1,
+                verbose=-1,
+                random_state=random_state,
+            ),
+            LGBMClassifier(
+                n_estimators=int(p.get("n_estimators", 260)),
+                learning_rate=float(p.get("learning_rate", 0.025)),
+                num_leaves=int(p.get("num_leaves", 15)),
+                min_child_samples=int(p.get("min_child_samples", 80)),
+                subsample=float(p.get("subsample", 0.75)),
+                subsample_freq=1,
+                colsample_bytree=float(p.get("colsample_bytree", 0.65)),
+                reg_alpha=float(p.get("reg_alpha", 1.5)),
+                reg_lambda=float(p.get("reg_lambda", 8.0)),
+                n_jobs=-1,
+                verbose=-1,
+                random_state=random_state,
+            ),
+        )
 
     raise ValueError(f"Unknown model_name: {model_name}")
 

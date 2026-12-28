@@ -1630,6 +1630,97 @@ def test_audit_regression_news_history_and_drift_summary(tmp_path, monkeypatch) 
     assert drift_res["drift"]["live_hit_rate_pct"] == 44.0
 
 
+def test_pit_store_survivorship_free_and_no_lookahead(tmp_path) -> None:
+    from quant_alpha.data.pit_store import PointInTimeStore
+
+    store = PointInTimeStore(db_path=tmp_path / "pit.db")
+    df = _synthetic_ohlcv(20, seed=7)
+    n_rows = store.upsert_ohlcv("INFY.NS", df, source="yfinance")
+    assert n_rows == 20
+
+    cutoff = df.index[9].strftime("%Y-%m-%d")
+    sub = store.get_ohlcv_as_of("INFY.NS", as_of_date=cutoff)
+    assert len(sub) == 10
+    assert sub.index.max() <= pd.Timestamp(cutoff)
+
+    store.record_universe_membership("test_uni", ["INFY.NS", "OLDCO.NS"], effective_from="2020-01-01", effective_to="2022-12-31")
+    store.record_universe_membership("test_uni", ["INFY.NS", "NEWCO.NS"], effective_from="2023-01-01")
+    assert store.get_universe_as_of("test_uni", "2021-06-01") == ["INFY.NS", "OLDCO.NS"]
+    assert store.get_universe_as_of("test_uni", "2024-06-01") == ["INFY.NS", "NEWCO.NS"]
+
+    deliv = pd.DataFrame([{"ticker": "INFY.NS", "traded_qty": 100000, "delivery_qty": 55000, "delivery_pct": 55.0}])
+    assert store.upsert_delivery_volume(deliv, trade_date="2026-12-28") == 1
+    st = store.get_status()
+    assert st["ohlcv_rows"] == 20 and st["delivery_rows"] == 1 and st["membership_rows"] == 4
+
+
+def test_sector_universes_and_lgbm_rank_alpha_model() -> None:
+    from quant_alpha.config import UNIVERSES
+    from quant_alpha.models.zoo import MODEL_DISPLAY_NAMES, build_model_pair
+
+    for u in ("india_it_leaders", "india_bullion_rates", "india_banking_fin", "india_auto_defense_infra"):
+        assert u in UNIVERSES and len(UNIVERSES[u]) >= 10
+    assert "lgbm_rank_alpha" in MODEL_DISPLAY_NAMES
+
+    rng = np.random.default_rng(42)
+    X = pd.DataFrame(rng.normal(size=(180, 8)), columns=[f"f{i}" for i in range(8)])
+    y_reg = rng.normal(size=180)
+    y_cls = (y_reg > 0).astype(int)
+    reg, clf = build_model_pair("lgbm_rank_alpha", params={"n_estimators": 20, "min_child_samples": 10})
+    reg.fit(X, y_reg)
+    clf.fit(X, y_cls)
+    assert len(reg.predict(X)) == 180
+    proba = clf.predict_proba(X)
+    assert proba.shape == (180, 2)
+
+
+def test_auto_discover_alerts_mcp_and_new_routes(tmp_path) -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.alerts import dispatch_alert, get_alerts_status
+    from quant_alpha.features.auto_discover import discover_and_log_factors, list_discovered_factors
+    from quant_alpha.mcp_server import handle_tool_call
+
+    rng = np.random.default_rng(99)
+    dates = np.repeat(pd.date_range("2025-01-01", periods=30, freq="B"), 8)
+    tickers = np.tile([f"T{i}" for i in range(8)], 30)
+    ret_5 = rng.normal(0, 0.02, size=len(dates))
+    panel = pd.DataFrame(
+        {
+            "Timestamp": dates,
+            "ticker": tickers,
+            "ret_1": rng.normal(0, 0.01, size=len(dates)),
+            "ret_5": ret_5,
+            "ret_21": rng.normal(0, 0.04, size=len(dates)),
+            "rv_21": np.abs(rng.normal(0.2, 0.05, size=len(dates))),
+            "rsi_14": rng.uniform(25, 75, size=len(dates)),
+            "target_vol_norm_ret": -0.6 * ret_5 + rng.normal(0, 0.01, size=len(dates)),
+        }
+    )
+    disc_db = tmp_path / "disc.db"
+    disc = discover_and_log_factors(panel, horizon="next_day", db_path=disc_db)
+    assert disc["evaluated"] >= 4
+    assert len(list_discovered_factors(horizon="next_day", db_path=disc_db)) == disc["evaluated"]
+
+    alert_db = tmp_path / "alerts.db"
+    res_alert = dispatch_alert("TEST_EVENT", "Smoke", "All systems nominal", db_path=alert_db)
+    assert res_alert["mode"] in {"local_only", "telegram", "discord", "telegram,discord"}
+    assert len(get_alerts_status(db_path=alert_db)["events"]) == 1
+
+    uni_res = handle_tool_call("list_universes", {})
+    assert "india_it_leaders" in uni_res["universes"]
+    pg_res = handle_tool_call("get_passgate_status", {})
+    assert "horizons" in pg_res
+
+    app_mod = importlib.import_module("quant_alpha.api.app")
+    client = TestClient(app_mod.create_app())
+    assert client.get("/api/v1/data/pit/status").status_code == 200
+    assert client.get("/api/v1/factors/discovered").status_code == 200
+    assert client.get("/api/v1/alerts/status").status_code == 200
+
+
 
 
 

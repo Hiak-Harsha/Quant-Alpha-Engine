@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import threading
 import time
 from collections import defaultdict, deque
 from dataclasses import asdict
@@ -886,9 +887,28 @@ def create_app() -> FastAPI:
     def api_market_l2_history(ticker: str, limit: int = Query(default=100, ge=1, le=1000)) -> Dict[str, Any]:
         return _clean_value({"ticker": ticker.upper(), "snapshots": get_recent_l2_snapshots(ticker, limit=limit)})
 
+    _ep_ttl_cache: Dict[str, tuple[float, Any]] = {}
+    _ep_ttl_lock = threading.Lock()
+
+    def _get_cached_endpoint(key: str, ttl_seconds: float, loader: Any) -> Any:
+        now = time.time()
+        with _ep_ttl_lock:
+            hit = _ep_ttl_cache.get(key)
+            if hit is not None and (now - hit[0]) < ttl_seconds:
+                return hit[1]
+        val = loader()
+        with _ep_ttl_lock:
+            _ep_ttl_cache[key] = (now, val)
+        return val
+
     @api.get("/api/v1/market/quote-consensus/{ticker}")
     def api_market_quote_consensus(ticker: str) -> Dict[str, Any]:
-        return _clean_value(fetch_multi_source_quote_consensus(ticker))
+        sym = ticker.upper()
+        return _get_cached_endpoint(
+            f"consensus:{sym}",
+            30.0,
+            lambda: _clean_value(fetch_multi_source_quote_consensus(sym)),
+        )
 
     @api.get("/api/v1/predict/opening-gap/{ticker}")
     def api_predict_opening_gap(ticker: str) -> Dict[str, Any]:
@@ -912,13 +932,18 @@ def create_app() -> FastAPI:
 
     @api.get("/api/v1/india/derivatives")
     def api_india_derivatives(symbol: str = Query(default="NIFTY")) -> Dict[str, Any]:
-        snap = fetch_nse_option_chain_summary(symbol=symbol)
-        if snap.get("available"):
-            try:
-                record_india_derivatives_snapshot(symbol=symbol, metrics=snap)
-            except Exception:
-                pass
-        return _clean_value(snap)
+        sym = symbol.upper()
+
+        def _load() -> Dict[str, Any]:
+            snap = fetch_nse_option_chain_summary(symbol=sym)
+            if snap.get("available"):
+                try:
+                    record_india_derivatives_snapshot(symbol=sym, metrics=snap)
+                except Exception:
+                    pass
+            return _clean_value(snap)
+
+        return _get_cached_endpoint(f"deriv:{sym}", 60.0, _load)
 
     @api.get("/api/v1/india/derivatives/history")
     def api_india_derivatives_history(
@@ -929,7 +954,46 @@ def create_app() -> FastAPI:
 
     @api.get("/api/v1/india/fii-dii")
     def api_india_fii_dii() -> Dict[str, Any]:
-        return _clean_value(fetch_nse_fii_dii_flows())
+        return _get_cached_endpoint("fii_dii", 60.0, lambda: _clean_value(fetch_nse_fii_dii_flows()))
+
+    @api.get("/api/v1/data/pit/status")
+    def api_data_pit_status() -> Dict[str, Any]:
+        from quant_alpha.data.pit_store import PointInTimeStore
+
+        return _clean_value(PointInTimeStore().get_status())
+
+    @api.get("/api/v1/factors/discovered")
+    def api_factors_discovered(
+        horizon: Optional[str] = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> Dict[str, Any]:
+        from quant_alpha.features.auto_discover import list_discovered_factors
+
+        return _clean_value({"factors": list_discovered_factors(horizon=horizon, limit=limit)})
+
+    @api.post("/api/v1/factors/discover")
+    def api_factors_discover(
+        horizon: str = Query(default="next_day"),
+        universe: str = Query(default="india_it_leaders"),
+    ) -> Dict[str, Any]:
+        from quant_alpha.features.auto_discover import discover_and_log_factors
+        from quant_alpha.features.pipeline import build_universe_dataset
+
+        if horizon not in HORIZON_CONFIGS:
+            raise HTTPException(status_code=400, detail=f"Unknown horizon '{horizon}'.")
+        hcfg = HORIZON_CONFIGS[horizon]
+        tickers = list(UNIVERSES.get(universe, UNIVERSES["india_it_leaders"]))
+        fetch_list = list(dict.fromkeys(tickers + list(GLOBAL_DRIVERS)))
+        ohlcv_map, _ = fetch_universe_ohlcv(fetch_list, period=hcfg.period, interval=hcfg.interval, settings=state.settings)
+        macro_df = load_all_macro_series(use_cache=True, settings=state.settings)
+        dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
+        return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
+
+    @api.get("/api/v1/alerts/status")
+    def api_alerts_status(limit: int = Query(default=25, ge=1, le=100)) -> Dict[str, Any]:
+        from quant_alpha.alerts import get_alerts_status
+
+        return _clean_value(get_alerts_status(limit=limit))
 
     @api.get("/api/v1/paper/risk-guard")
     def api_paper_risk_guard(
