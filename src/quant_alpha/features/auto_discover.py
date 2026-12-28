@@ -19,9 +19,9 @@ def default_discovered_db_path() -> Path:
     return DATA_CACHE_DIR / "discovered_factors.db"
 
 
-def _safe_spearman(x: np.ndarray, y: np.ndarray) -> float:
+def _safe_spearman(x: np.ndarray, y: np.ndarray, min_obs: int = 6) -> float:
     mask = np.isfinite(x) & np.isfinite(y)
-    if mask.sum() < 25 or np.std(x[mask]) < 1e-10 or np.std(y[mask]) < 1e-10:
+    if mask.sum() < min_obs or np.std(x[mask]) < 1e-10 or np.std(y[mask]) < 1e-10:
         return 0.0
     corr, _ = spearmanr(x[mask], y[mask])
     return float(corr) if np.isfinite(corr) else 0.0
@@ -63,13 +63,13 @@ def _evaluate_candidate_factor(
     if n_unique_tickers >= 6:
         for _, grp in work.groupby("Timestamp", sort=True):
             if len(grp) >= 6:
-                ics.append(_safe_spearman(grp["val"].to_numpy(), grp["tgt"].to_numpy()))
+                ics.append(_safe_spearman(grp["val"].to_numpy(), grp["tgt"].to_numpy(), min_obs=6))
     else:
         work_sorted = work.sort_values("Timestamp")
         chunk_size = max(40, len(work_sorted) // 10)
         for start in range(0, len(work_sorted) - chunk_size + 1, chunk_size):
             chunk = work_sorted.iloc[start : start + chunk_size]
-            ics.append(_safe_spearman(chunk["val"].to_numpy(), chunk["tgt"].to_numpy()))
+            ics.append(_safe_spearman(chunk["val"].to_numpy(), chunk["tgt"].to_numpy(), min_obs=25))
 
     ic_arr = np.array([c for c in ics if np.isfinite(c)], dtype=float)
     if len(ic_arr) < 5:
