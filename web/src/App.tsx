@@ -10,11 +10,14 @@ import {
   Library,
   Microscope,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Search,
   ShieldAlert,
   SlidersHorizontal,
   Sun,
+  X,
 } from "lucide-react";
 import { api } from "./api";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -51,6 +54,14 @@ export default function App() {
     const saved = typeof window !== "undefined" ? window.localStorage.getItem("quant_alpha_theme") : null;
     return saved === "dark" ? "dark" : "light";
   });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem("quant_alpha_sidebar_open") !== "0";
+  });
+  const [showUniverseBar, setShowUniverseBar] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem("quant_alpha_universe_bar") !== "0";
+  });
   const [autoLive, setAutoLive] = useState<boolean>(true);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
@@ -78,6 +89,22 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem("quant_alpha_sidebar_open", sidebarOpen ? "1" : "0");
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("quant_alpha_universe_bar", showUniverseBar ? "1" : "0");
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [showUniverseBar]);
+
+  useEffect(() => {
     if (!autoLive) return;
     const timer = window.setInterval(() => {
       api.getMarketsStatus().then((ms) => setMarketsStatus(ms)).catch(() => {});
@@ -94,6 +121,9 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setSidebarOpen((prev) => !prev);
       } else if (e.key === "Escape") {
         setCmdOpen(false);
       }
@@ -191,6 +221,15 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
+            <button
+              className="btn btn-sm btn-icon"
+              onClick={() => setSidebarOpen((v) => !v)}
+              title={sidebarOpen ? "Collapse sidebar (Ctrl/Cmd+B)" : "Expand sidebar (Ctrl/Cmd+B)"}
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={sidebarOpen}
+            >
+              {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            </button>
             <Activity size={18} color="var(--accent)" />
             <span>QUANT ALPHA</span>
             {activeSession && (
@@ -268,8 +307,8 @@ export default function App() {
         </div>
       </header>
 
-      <div className="app-shell">
-        <aside className="sidebar" aria-label="Primary Navigation">
+      <div className={`app-shell ${sidebarOpen ? "" : "sidebar-closed"}`}>
+        <aside className={`sidebar ${sidebarOpen ? "" : "collapsed"}`} aria-label="Primary Navigation" aria-hidden={!sidebarOpen}>
           <div>
             <div className="sidebar-group-title">Intelligence</div>
             <button className={`sidebar-item ${activeTab === "radar" ? "active" : ""}`} onClick={() => setActiveTab("radar")}>
@@ -318,7 +357,7 @@ export default function App() {
         </aside>
 
         <main className="shell-content">
-          {market === "INDIA" && (
+          {market === "INDIA" && showUniverseBar && (
             <div className="chip-bar" role="group" aria-label="Quick Sector Universes">
               <span className="muted" style={{ fontSize: "0.74rem", fontWeight: 700, textTransform: "uppercase" }}>
                 Quick Universe:
@@ -341,6 +380,21 @@ export default function App() {
                     {item.label}
                   </button>
                 ))}
+              <button
+                className="chip-btn chip-dismiss"
+                onClick={() => setShowUniverseBar(false)}
+                title="Hide Quick Universe bar"
+                aria-label="Hide Quick Universe bar"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          )}
+          {market === "INDIA" && !showUniverseBar && (
+            <div style={{ marginBottom: "0.5rem" }}>
+              <button className="chip-btn" onClick={() => setShowUniverseBar(true)}>
+                Show Quick Universes
+              </button>
             </div>
           )}
           <ErrorBoundary>

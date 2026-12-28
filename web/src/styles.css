@@ -237,6 +237,29 @@ input:focus {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  overflow: hidden;
+  transition: width 0.2s ease, padding 0.2s ease, opacity 0.16s ease, border-color 0.2s ease;
+}
+
+.sidebar.collapsed {
+  width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.btn-icon {
+  padding: 0.34rem 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chip-dismiss {
+  margin-left: auto;
+  padding: 0.25rem 0.42rem;
 }
 
 .sidebar-group-title {
@@ -368,6 +391,9 @@ input:focus {
     flex-wrap: wrap;
     border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+  .sidebar.collapsed {
+    display: none;
   }
 }
 
