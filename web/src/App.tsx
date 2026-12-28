@@ -58,6 +58,10 @@ export default function App() {
     india?: { is_open: boolean; status_label: string };
     us?: { is_open: boolean; status_label: string };
   }>({});
+  const [autotrainActive, setAutotrainActive] = useState<{ running: boolean; job: boolean }>({
+    running: false,
+    job: false,
+  });
 
   const [scan, setScan] = useState<ScanResponse | null>(null);
   const [scanLoading, setScanLoading] = useState(false);
@@ -106,6 +110,15 @@ export default function App() {
     api
       .getMarketsStatus()
       .then((ms) => setMarketsStatus(ms))
+      .catch(() => {});
+    api
+      .getAutotrainStatus()
+      .then((st) =>
+        setAutotrainActive({
+          running: Boolean(st.scheduler?.scheduler_running),
+          job: Boolean(st.scheduler?.job_running),
+        }),
+      )
       .catch(() => {});
   }, []);
 
@@ -217,6 +230,15 @@ export default function App() {
               ))}
             </select>
 
+            <button
+              className="btn"
+              onClick={() => setActiveTab("models")}
+              title="Open Model Observatory & Auto-Retrain Engine"
+            >
+              <span className={`pulse-dot ${autotrainActive.job ? "amber" : autotrainActive.running ? "" : "muted"}`} />
+              <span className="mono">{autotrainActive.job ? "TRAINING" : autotrainActive.running ? "AUTO ON" : "MODELS"}</span>
+            </button>
+
             <button className="btn" onClick={() => setCmdOpen(true)} title="Command Palette (Ctrl/Cmd+K)">
               <Search size={14} /> <span className="mono">⌘K</span>
             </button>
@@ -296,6 +318,31 @@ export default function App() {
         </aside>
 
         <main className="shell-content">
+          {market === "INDIA" && (
+            <div className="chip-bar" role="group" aria-label="Quick Sector Universes">
+              <span className="muted" style={{ fontSize: "0.74rem", fontWeight: 700, textTransform: "uppercase" }}>
+                Quick Universe:
+              </span>
+              {[
+                { id: "india_nifty100_growth", label: "Nifty 100 Growth (120+)" },
+                { id: "india_market_gold_silver", label: "Core + Bullion" },
+                { id: "india_it_leaders", label: "IT Leaders" },
+                { id: "india_bullion_rates", label: "Gold & Silver" },
+                { id: "india_banking_fin", label: "Banking & Fin" },
+                { id: "india_auto_defense_infra", label: "Auto / Defense / Infra" },
+              ]
+                .filter((item) => !config?.universes || item.id in config.universes)
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    className={`chip-btn ${universe === item.id ? "active" : ""}`}
+                    onClick={() => setUniverse(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+            </div>
+          )}
           <ErrorBoundary>
             <Suspense fallback={<div className="empty-state">Loading workspace...</div>}>
             {error && <div className="banner-warn">{error}</div>}

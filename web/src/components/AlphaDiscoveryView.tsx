@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
 
 interface Props {
@@ -18,25 +19,62 @@ type FactorRow = {
   n_timestamps: number;
 };
 
+type DiscoveredRow = {
+  name: string;
+  formula: string;
+  mean_ic: number;
+  ic_ir: number;
+  sign_consistency_pct: number;
+  turnover_proxy: number;
+  n_periods: number;
+  accepted: boolean | number;
+  reason: string;
+};
+
 export function AlphaDiscoveryView({ horizon }: Props) {
   const [factors, setFactors] = useState<FactorRow[]>([]);
   const [shapTop, setShapTop] = useState<Array<{ feature: string; mean_abs_shap: number }>>([]);
+  const [discovered, setDiscovered] = useState<DiscoveredRow[]>([]);
+  const [discUniverse, setDiscUniverse] = useState("india_it_leaders");
+  const [discovering, setDiscovering] = useState(false);
+  const [discNotice, setDiscNotice] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState("ALL");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadData = useCallback(() => {
     setLoading(true);
     setError(null);
-    api
-      .getFactorsRegistry(horizon)
-      .then((res) => {
+    Promise.all([
+      api.getFactorsRegistry(horizon),
+      api.getDiscoveredFactors(horizon, 40).catch(() => ({ factors: [] })),
+    ])
+      .then(([res, discRes]) => {
         setFactors(res.factors ?? []);
         setShapTop(res.shap_top ?? []);
+        setDiscovered(discRes.factors ?? []);
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
   }, [horizon]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleRunDiscovery = async () => {
+    setDiscovering(true);
+    setDiscNotice(null);
+    try {
+      const res = await api.runFactorDiscovery(horizon, discUniverse);
+      setDiscovered(res.factors ?? []);
+      setDiscNotice(`Evaluated ${res.evaluated} causal factors on ${discUniverse} (${res.accepted} accepted, ${res.evaluated - res.accepted} rejected).`);
+    } catch (err) {
+      setDiscNotice(err instanceof Error ? err.message : "Factor discovery failed");
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   const categories = ["ALL", ...Array.from(new Set(factors.map((f) => f.category)))];
   const visible = filterCat === "ALL" ? factors : factors.filter((f) => f.category === filterCat);
@@ -48,8 +86,105 @@ export function AlphaDiscoveryView({ horizon }: Props) {
     return "badge-neut";
   };
 
+  const shapChartData = shapTop.slice(0, 12).map((s) => ({
+    feature: s.feature.length > 22 ? `${s.feature.slice(0, 20)}..` : s.feature,
+    fullFeature: s.feature,
+    value: Number(s.mean_abs_shap.toFixed(5)),
+  }));
+
   return (
     <div className="stack">
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Automated Causal Factor Discovery Lab ({horizon})</h3>
+            <p className="muted">
+              Synthesizes and grades candidate causal interactions by cross-sectional Spearman IC, IC IR, sign stability,
+              and lag-1 turnover proxy — honestly logging both accepted and rejected factors.
+            </p>
+          </div>
+          <div className="inline-actions">
+            <select aria-label="Discovery Universe" value={discUniverse} onChange={(e) => setDiscUniverse(e.target.value)}>
+              <option value="india_it_leaders">india_it_leaders</option>
+              <option value="india_bullion_rates">india_bullion_rates</option>
+              <option value="india_banking_fin">india_banking_fin</option>
+              <option value="india_auto_defense_infra">india_auto_defense_infra</option>
+              <option value="india_nifty100_growth">india_nifty100_growth</option>
+            </select>
+            <button className="btn btn-primary btn-sm" onClick={handleRunDiscovery} disabled={discovering}>
+              {discovering ? "Scanning..." : "Run Factor Discovery"}
+            </button>
+          </div>
+        </div>
+        {discNotice && <div className="notice-banner" style={{ marginBottom: "0.75rem" }}>{discNotice}</div>}
+        {discovered.length === 0 ? (
+          <div className="empty-state">
+            No discovered factors recorded yet for &ldquo;{horizon}&rdquo;. Click <strong>Run Factor Discovery</strong> to scan candidate alphas.
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Factor</th>
+                  <th>Formula</th>
+                  <th className="num">Mean IC</th>
+                  <th className="num">IC IR</th>
+                  <th className="num">Sign %</th>
+                  <th className="num">Turnover</th>
+                  <th>Gate Status</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {discovered.map((d, i) => {
+                  const ok = Boolean(d.accepted);
+                  return (
+                    <tr key={`${d.name}-${i}`}>
+                      <td className="mono">{d.name}</td>
+                      <td className="mono muted">{d.formula}</td>
+                      <td className={`num ${d.mean_ic > 0 ? "up" : d.mean_ic < 0 ? "down" : ""}`}>
+                        {d.mean_ic >= 0 ? "+" : ""}
+                        {Number(d.mean_ic).toFixed(4)}
+                      </td>
+                      <td className="num">{Number(d.ic_ir).toFixed(3)}</td>
+                      <td className="num">{Number(d.sign_consistency_pct).toFixed(1)}%</td>
+                      <td className="num">{Number(d.turnover_proxy).toFixed(3)}</td>
+                      <td>
+                        <span className={`badge ${ok ? "badge-bull" : "badge-neut"}`}>{ok ? "ACCEPTED" : "REJECTED"}</span>
+                      </td>
+                      <td className="muted">{d.reason}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {shapChartData.length > 0 && (
+        <div className="panel">
+          <h3>Top Global SHAP Attribution (Visual Importance)</h3>
+          <p className="muted">Mean |SHAP| impact of the top 12 features inside the active LightGBM model (attribution, not causality).</p>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={shapChartData} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
+                <XAxis type="number" tick={{ fill: "var(--muted)", fontSize: 11 }} />
+                <YAxis type="category" dataKey="feature" width={160} tick={{ fill: "var(--text)", fontSize: 11 }} />
+                <Tooltip formatter={(val: number) => [val.toFixed(5), "Mean |SHAP|"]} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+                  {shapChartData.map((_, idx) => (
+                    <Cell key={idx} fill={idx < 3 ? "var(--accent)" : "var(--green)"} fillOpacity={0.88 - idx * 0.04} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
       <div className="panel">
         <div className="panel-head">
           <div>
@@ -68,7 +203,7 @@ export function AlphaDiscoveryView({ horizon }: Props) {
           </select>
         </div>
 
-        {loading && <div className="empty-state">Evaluating factor evidence...</div>}
+        {loading && <div className="skeleton" style={{ height: "42px" }} />}
         {error && <div className="error-banner">{error}</div>}
         {!loading && !error && visible.length === 0 && (
           <div className="empty-state">
@@ -114,30 +249,6 @@ export function AlphaDiscoveryView({ horizon }: Props) {
           </div>
         )}
       </div>
-
-      {shapTop.length > 0 && (
-        <div className="panel">
-          <h3>Top Global SHAP Attribution (Model Behavior, Not Causality)</h3>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Feature</th>
-                  <th className="num">Mean |SHAP|</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shapTop.slice(0, 15).map((s) => (
-                  <tr key={s.feature}>
-                    <td className="mono">{s.feature}</td>
-                    <td className="num">{Number(s.mean_abs_shap).toFixed(5)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -143,7 +143,7 @@ Open **`http://127.0.0.1:8000`** (`Ctrl+K` / `Cmd+K` for command palette).
 
 ### 4. Verification, Auto-Sync Benchmarks & Broker / Security Env Vars
 ```powershell
-.\.venv\Scripts\pytest.exe -v   # 40 unit, leakage, autotrain, universe, regime-weighting, opening-gap, broker & API tests
+.\.venv\Scripts\pytest.exe -v   # 44 unit, leakage, autotrain, PIT store, factor lab, MCP, alerts, universe & API tests
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\python.exe scripts\sync_readme_benchmarks.py --check
 ```
@@ -152,6 +152,25 @@ Champion–Challenger auto-retraining supports Optuna tuning & the expanded `ind
 POST /api/v1/models/autotrain/run?horizon=next_day&universe=india_nifty100_growth&tune=true&n_trials=12
 POST /api/v1/models/autotrain/schedule/start?interval_hours=168&universe=india_nifty100_growth&tune=true&n_trials=12
 ```
+
+### 5. One-Command Docker Launch
+```bash
+docker compose up --build
+```
+Open **`http://127.0.0.1:8000`**.
+
+### 6. Connect as a Local MCP Server (Claude / Cursor / Antigravity)
+```json
+{
+  "mcpServers": {
+    "quant-alpha-engine": {
+      "command": "python",
+      "args": ["-m", "quant_alpha.mcp_server"]
+    }
+  }
+}
+```
+Exposes read-only tools: `get_passgate_status`, `get_model_leaderboard`, `list_universes`, `get_autotrain_status`, `get_discovered_factors`, and `get_pit_store_status`.
 Optional `.env` variables (never committed — `.env` and `*.db`/`*.sqlite` are gitignored):
 - `GROWW_API_KEY`, `GROWW_TOTP_SECRET`, `GROWW_ACCESS_TOKEN` (Groww Trade API v1 live profile, TOTP session exchange & order routing)
 - `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` (Alpaca Paper/Live REST order routing)

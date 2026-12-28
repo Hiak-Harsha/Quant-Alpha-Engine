@@ -399,4 +399,105 @@ export const api = {
         summary: string;
       }>;
     }>("/api/v1/research/library"),
+  getAutotrainStatus: (horizon?: string) =>
+    reqJson<{
+      scheduler: {
+        scheduler_running: boolean;
+        job_running: boolean;
+        horizons: string[];
+        universe: string;
+        interval_hours: number;
+        tune?: boolean;
+        n_trials?: number;
+        cycles: number;
+        last_error: string | null;
+        last_result: Record<string, unknown> | null;
+      };
+      events: Array<{
+        id: number;
+        ts: number;
+        horizon: string;
+        verdict: string;
+        promoted: number;
+        ic_delta: number;
+        sharpe_delta: number;
+        alpha_delta_pct: number;
+        reasons: string;
+      }>;
+    }>(`/api/v1/models/autotrain/status${horizon ? `?horizon=${encodeURIComponent(horizon)}` : ""}`),
+  runAutotrain: (horizon: string, universe: string, tune = true, nTrials = 12) =>
+    reqJson<{ started: boolean; reason?: string; horizon?: string; universe?: string }>(
+      `/api/v1/models/autotrain/run?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}&tune=${tune}&n_trials=${nTrials}`,
+      { method: "POST" },
+    ),
+  startAutotrainSchedule: (universe: string, intervalHours = 168, tune = true, nTrials = 12) =>
+    reqJson<{ scheduler_running: boolean }>(
+      `/api/v1/models/autotrain/schedule/start?interval_hours=${intervalHours}&universe=${encodeURIComponent(universe)}&tune=${tune}&n_trials=${nTrials}`,
+      { method: "POST" },
+    ),
+  stopAutotrainSchedule: () =>
+    reqJson<{ scheduler_running: boolean }>("/api/v1/models/autotrain/schedule/stop", { method: "POST" }),
+  getPitStoreStatus: () =>
+    reqJson<{
+      db_path: string;
+      ohlcv_rows: number;
+      ohlcv_tickers: number;
+      ohlcv_sources: string[];
+      date_min: string | null;
+      date_max: string | null;
+      delivery_rows: number;
+      delivery_latest_date: string | null;
+      membership_rows: number;
+      membership_universes: number;
+    }>("/api/v1/data/pit/status"),
+  getAlertsStatus: (limit = 25) =>
+    reqJson<{
+      channels: { telegram_configured: boolean; discord_configured: boolean };
+      events: Array<{
+        id: number;
+        ts: number;
+        event_type: string;
+        title: string;
+        message: string;
+        delivered_to: string;
+      }>;
+    }>(`/api/v1/alerts/status?limit=${limit}`),
+  getDiscoveredFactors: (horizon?: string, limit = 50) =>
+    reqJson<{
+      factors: Array<{
+        id: number;
+        ts: number;
+        horizon: string;
+        name: string;
+        formula: string;
+        mean_ic: number;
+        ic_std: number;
+        ic_ir: number;
+        sign_consistency_pct: number;
+        turnover_proxy: number;
+        n_periods: number;
+        accepted: number;
+        reason: string;
+      }>;
+    }>(`/api/v1/factors/discovered?limit=${limit}${horizon ? `&horizon=${encodeURIComponent(horizon)}` : ""}`),
+  runFactorDiscovery: (horizon: string, universe: string) =>
+    reqJson<{
+      horizon: string;
+      evaluated: number;
+      accepted: number;
+      factors: Array<{
+        name: string;
+        formula: string;
+        mean_ic: number;
+        ic_ir: number;
+        sign_consistency_pct: number;
+        turnover_proxy: number;
+        n_periods: number;
+        accepted: boolean;
+        reason: string;
+      }>;
+    }>(
+      `/api/v1/factors/discover?horizon=${encodeURIComponent(horizon)}&universe=${encodeURIComponent(universe)}`,
+      { method: "POST" },
+    ),
 };
