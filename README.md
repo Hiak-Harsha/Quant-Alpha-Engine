@@ -65,40 +65,57 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 
 ## Out-of-Sample Walk-Forward Benchmarks
 
-### 1. `intraday` (`india_market_gold_silver`, 40 target assets, `1H -> 4H`, `104,102` rows, `205` features — MIS fees + Shocks + Negative-IC Pruning)
+<!-- BENCHMARKS:START -->
+> **Auto-synced from `artifacts/*/leaderboard.parquet`** via `scripts/sync_readme_benchmarks.py` — PassGate cleared: **`0 / 36`** model-horizon runs.
+
+### 1. `intraday` (`39869` OOF / `11884` holdout rows, `209` features, default/untuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **ElasticNet / Logistic Baseline** | -0.0401 | 48.61% (47.30%) | +1.31% | +0.39% | **1.115** | +0.76% | **1.068** | 0.1798 | **-0.18%** | Marginal (Unproven Alpha) |
-| **XGBoost (Depth-wise GBDT)** | **0.0551** | 52.04% (47.30%) | +4.75% | +3.47% | 0.947 | +8.38% | 1.052 | 0.1987 | -3.56% | Marginal (Unproven Alpha) |
-| **Meta-Ensemble (Blended)** | 0.0425 | 51.98% (47.30%) | +4.68% | **+3.55%** | 0.810 | **+9.31%** | 0.994 | 0.1728 | -3.87% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | 0.0545 | **52.25%** (47.30%) | **+4.95%** | -2.69% | -0.612 | -2.90% | -0.326 | 0.0253 | -6.58% | No Edge vs Benchmark |
-| **Buy & Hold (Equal Weight)** | 0.0000 | 47.30% (47.30%) | 0.00% | -2.99% | -0.429 | 0.00% | 0.000 | 0.3780 | -8.96% | Benchmark (Not Rated) |
+| **ElasticNet / Logistic Baseline** | -0.0401 | 48.61% (47.30%) | +1.31% | +0.39% | 1.115 | +0.76% | 1.068 | 0.1798 | -0.18% | Marginal (Unproven Alpha) |
+| **XGBoost (Depth-wise GBDT)** | 0.0551 | 52.04% (47.30%) | +4.75% | +3.47% | 0.947 | +8.38% | 1.052 | 0.1987 | -3.56% | Marginal (Unproven Alpha) |
+| **Meta-Ensemble (Blended)** | 0.0425 | 51.98% (47.30%) | +4.68% | +3.55% | 0.810 | +9.31% | 0.994 | 0.1728 | -3.87% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | -0.0139 | 49.84% (47.30%) | +2.54% | -0.47% | -0.155 | +0.09% | 0.015 | 0.0515 | -2.48% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 47.30% (47.30%) | +0.00% | -2.99% | -0.429 | +0.00% | 0.000 | 0.3780 | -8.96% | Benchmark (Not Rated) |
+| **LightGBM (Leaf-wise GBDT)** | 0.0545 | 52.25% (47.30%) | +4.95% | -2.69% | -0.612 | -2.90% | -0.326 | 0.0253 | -6.58% | No Edge vs Benchmark |
+| **Classical Multi-Signal Quant** | -0.0032 | 50.01% (47.30%) | +2.71% | -3.58% | -0.804 | -4.78% | -0.491 | 0.0155 | -8.20% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | 0.0221 | 50.95% (47.30%) | +3.65% | -7.86% | -1.820 | -13.01% | -1.427 | 0.0024 | -10.97% | No Edge vs Benchmark |
 
-### 2. `next_day` (`india_market_gold_silver`, 40 target assets, `1D -> 1D`, `201` features — Geopolitical Shocks + India Institutional)
+### 2. `next_day` (`46956` OOF / `14729` holdout rows, `205` features, default/untuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Classical Multi-Signal Quant** | 0.0021 | 50.95% (52.36%) | -1.41% | +212.53% | **1.581** | -0.96% | -0.281 | 0.9627 | -19.71% | No Edge vs Benchmark |
-| **XGBoost (Depth-wise GBDT)** | **0.1163** | **54.95%** (52.36%) | **+2.59%** | +84.31% | 1.234 | **-0.59%** | **-0.144** | 0.8535 | -12.52% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | 0.1032 | 54.72% (52.36%) | +2.36% | +59.08% | 0.928 | -4.43% | -1.184 | 0.6597 | -13.29% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | 0.1070 | 54.61% (52.36%) | +2.26% | +45.65% | 0.815 | -4.21% | -1.074 | 0.5665 | **-10.01%** | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 52.31% (52.31%) | +0.00% | +268.09% | 1.889 | +0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
+| **Classical Multi-Signal Quant** | -0.0079 | 50.92% (52.31%) | -1.38% | +163.06% | 1.420 | -2.32% | -0.647 | 0.8569 | -19.27% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0258 | 51.22% (52.31%) | -1.09% | +40.71% | 0.743 | -4.62% | -1.286 | 0.3539 | -15.53% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | 0.0460 | 51.58% (52.31%) | -0.73% | +21.94% | 0.456 | -7.37% | -1.817 | 0.1580 | -19.48% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | 0.0134 | 51.85% (52.31%) | -0.45% | +20.46% | 0.417 | -8.55% | -1.980 | 0.1446 | -15.81% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | 0.0300 | 51.36% (52.31%) | -0.95% | -7.95% | -0.102 | -15.47% | -4.029 | 0.0124 | -32.52% | No Edge vs Benchmark |
+| **ElasticNet / Logistic Baseline** | -0.0098 | 51.79% (52.31%) | -0.52% | -9.26% | -0.185 | -10.99% | -3.058 | 0.0071 | -24.34% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | 0.0220 | 51.02% (52.31%) | -1.28% | -23.94% | -0.376 | -23.11% | -5.816 | 0.0021 | -44.97% | No Edge vs Benchmark |
 
-> Major causal jump on `next_day` after adding the 8 geopolitical & breaking-event shock features: `Meta-Ensemble` Rank IC jumped **5×** (`0.0212` → **`0.1070`**), Hit Rate moved from `-1.17%` edge to **`+2.26%`** edge (**`54.61%`**), Sharpe rose `0.454` → **`0.815`**, and Max DD dropped `-18.86%` → **`-10.01%`**.
+### 3. `swing` (`46710` OOF / `14650` holdout rows, `205` features, default/untuned)
+| Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **ElasticNet / Logistic Baseline** | -0.0320 | 55.94% (55.94%) | +0.00% | +280.91% | 1.943 | +1.20% | 1.293 | 0.9958 | -15.88% | Marginal (Unproven Alpha) |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 55.94% (55.94%) | +0.00% | +264.16% | 1.878 | +0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
+| **Classical Multi-Signal Quant** | 0.0044 | 52.25% (55.94%) | -3.69% | +245.59% | 1.800 | +1.87% | 0.632 | 0.9901 | -14.95% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | -0.0350 | 52.55% (55.94%) | -3.39% | +127.27% | 1.321 | -5.28% | -1.907 | 0.9108 | -16.27% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | 0.0338 | 52.17% (55.94%) | -3.78% | +113.74% | 1.301 | -4.39% | -1.519 | 0.9021 | -15.66% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | 0.0476 | 52.70% (55.94%) | -3.25% | +114.53% | 1.273 | -4.87% | -1.610 | 0.8926 | -17.41% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | 0.0368 | 52.40% (55.94%) | -3.54% | +118.63% | 1.260 | -5.52% | -1.887 | 0.8881 | -17.05% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0221 | 51.73% (55.94%) | -4.22% | +98.08% | 1.131 | -6.77% | -2.188 | 0.8270 | -20.95% | No Edge vs Benchmark |
 
-### 3. `swing` (`india_market_gold_silver`, 40 target assets, `1D -> 5D`, `201` features)
-| Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Classical Multi-Signal Quant** | 0.0044 | 52.25% (55.94%) | +245.59% | **1.800** | **+1.87%** | **0.632** | 0.9901 | **-14.95%** | No Edge vs Benchmark |
-| **XGBoost (Depth-wise GBDT)** | 0.0338 | 52.17% (55.94%) | +113.74% | 1.301 | -4.39% | -1.519 | 0.9021 | -15.66% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | **0.0476** | **52.70%** (55.94%) | +114.53% | 1.273 | -4.87% | -1.610 | 0.8926 | -17.41% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | 0.0221 | 51.73% (55.94%) | +98.08% | 1.131 | -6.77% | -2.188 | 0.8270 | -20.95% | No Edge vs Benchmark |
-
-### 4. `longterm` (`india_market_gold_silver`, 40 target assets, `1D -> 21D`, `201` features)
-| Strategy | Rank IC | Hit % (Base %) | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Classical Multi-Signal Quant** | -0.0381 | 51.72% (58.75%) | +179.85% | **1.125** | **-0.58%** | **-0.184** | 0.9088 | **-32.69%** | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | -0.0081 | **55.44%** (58.75%) | **+194.84%** | 1.082 | -3.69% | -1.653 | 0.8905 | -36.72% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | **0.0217** | 55.00% (58.75%) | +180.24% | 1.016 | -4.61% | -2.077 | 0.8595 | -37.11% | No Edge vs Benchmark |
-| **XGBoost (Depth-wise GBDT)** | 0.0000 | 54.53% (58.75%) | +159.11% | 0.953 | -5.59% | -2.511 | 0.8212 | -36.17% | No Edge vs Benchmark |
+### 4. `longterm` (`63996` OOF / `20444` holdout rows, `205` features, default/untuned)
+| Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **Buy & Hold (Equal Weight)** | 0.0000 | 58.75% (58.75%) | +0.00% | +334.93% | 1.388 | +0.00% | 0.000 | 0.9996 | -35.62% | Benchmark (Not Rated) |
+| **ElasticNet / Logistic Baseline** | -0.0816 | 58.75% (58.75%) | +0.00% | +276.68% | 1.355 | +0.02% | 0.015 | 0.9714 | -32.01% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | -0.0039 | 57.44% (58.75%) | -1.30% | +252.43% | 1.198 | -2.59% | -1.654 | 0.9341 | -36.73% | No Edge vs Benchmark |
+| **Classical Multi-Signal Quant** | -0.0381 | 51.72% (58.75%) | -7.03% | +179.85% | 1.125 | -0.58% | -0.184 | 0.9088 | -32.69% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | -0.0081 | 55.44% (58.75%) | -3.31% | +194.84% | 1.082 | -3.69% | -1.653 | 0.8905 | -36.72% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | 0.0217 | 55.00% (58.75%) | -3.75% | +180.24% | 1.016 | -4.61% | -2.077 | 0.8595 | -37.11% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | 0.0337 | 54.66% (58.75%) | -4.09% | +174.85% | 1.002 | -4.72% | -1.934 | 0.8519 | -35.63% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | 0.0000 | 54.53% (58.75%) | -4.22% | +159.11% | 0.953 | -5.59% | -2.511 | 0.8212 | -36.17% | No Edge vs Benchmark |
+<!-- BENCHMARKS:END -->
 
 ---
 
@@ -124,10 +141,16 @@ foreach ($h in @("intraday", "next_day", "swing", "longterm")) {
 ```
 Open **`http://127.0.0.1:8000`** (`Ctrl+K` / `Cmd+K` for command palette).
 
-### 4. Verification & Broker / Security Env Vars
+### 4. Verification, Auto-Sync Benchmarks & Broker / Security Env Vars
 ```powershell
-.\.venv\Scripts\pytest.exe -v   # 39 unit, leakage, autotrain, regime-weighting, opening-gap, broker & API tests
+.\.venv\Scripts\pytest.exe -v   # 40 unit, leakage, autotrain, universe, regime-weighting, opening-gap, broker & API tests
 .\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\python.exe scripts\sync_readme_benchmarks.py --check
+```
+Champion–Challenger auto-retraining supports Optuna tuning & the expanded `india_nifty100_growth` universe:
+```powershell
+POST /api/v1/models/autotrain/run?horizon=next_day&universe=india_nifty100_growth&tune=true&n_trials=12
+POST /api/v1/models/autotrain/schedule/start?interval_hours=168&universe=india_nifty100_growth&tune=true&n_trials=12
 ```
 Optional `.env` variables (never committed — `.env` and `*.db`/`*.sqlite` are gitignored):
 - `GROWW_API_KEY`, `GROWW_TOTP_SECRET`, `GROWW_ACCESS_TOKEN` (Groww Trade API v1 live profile, TOTP session exchange & order routing)

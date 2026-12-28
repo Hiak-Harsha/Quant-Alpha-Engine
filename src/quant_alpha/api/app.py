@@ -1015,15 +1015,33 @@ def create_app() -> FastAPI:
     def api_v1_models_autotrain_run(
         horizon: str = Query(default="next_day"),
         universe: str = Query(default="india_market_gold_silver"),
+        tune: bool = Query(default=False),
+        n_trials: int = Query(default=10, ge=3, le=50),
     ) -> Dict[str, Any]:
-        return _clean_value(AUTOTRAIN_SCHEDULER.run_once_async(horizon=horizon, universe=universe))
+        return _clean_value(
+            AUTOTRAIN_SCHEDULER.run_once_async(
+                horizon=horizon,
+                universe=universe,
+                tune=tune,
+                n_trials=n_trials,
+            )
+        )
 
     @api.post("/api/v1/models/autotrain/schedule/start")
     def api_v1_models_autotrain_schedule_start(
         interval_hours: float = Query(default=168.0, ge=1.0, le=720.0),
         universe: str = Query(default="india_market_gold_silver"),
+        tune: bool = Query(default=False),
+        n_trials: int = Query(default=10, ge=3, le=50),
     ) -> Dict[str, Any]:
-        return _clean_value(AUTOTRAIN_SCHEDULER.start(universe=universe, interval_hours=interval_hours))
+        return _clean_value(
+            AUTOTRAIN_SCHEDULER.start(
+                universe=universe,
+                interval_hours=interval_hours,
+                tune=tune,
+                n_trials=n_trials,
+            )
+        )
 
     @api.post("/api/v1/models/autotrain/schedule/stop")
     def api_v1_models_autotrain_schedule_stop() -> Dict[str, Any]:

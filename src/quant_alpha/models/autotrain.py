@@ -274,7 +274,9 @@ def run_champion_challenger_retrain(
 
     tickers = list(UNIVERSES.get(universe, UNIVERSES["india_market_gold_silver"]))
     fetch_list = list(dict.fromkeys(tickers + list(GLOBAL_DRIVERS)))
-    ohlcv_map = fetch_universe_ohlcv(fetch_list, period=hcfg.period, interval=hcfg.interval, settings=settings)
+    ohlcv_map, _fetch_errors = fetch_universe_ohlcv(
+        fetch_list, period=hcfg.period, interval=hcfg.interval, settings=settings
+    )
     macro_df = load_all_macro_series(use_cache=True, settings=settings)
     dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
 
@@ -351,12 +353,20 @@ class AutoRetrainScheduler:
         self._cycles: int = 0
         self._last_error: Optional[str] = None
         self._last_result: Optional[Dict[str, Any]] = None
+        self._tune: bool = False
+        self._n_trials: int = 10
         self._on_promote = None
 
     def set_on_promote(self, callback) -> None:
         self._on_promote = callback
 
-    def run_once_async(self, horizon: str, universe: str = "india_market_gold_silver") -> Dict[str, Any]:
+    def run_once_async(
+        self,
+        horizon: str,
+        universe: str = "india_market_gold_silver",
+        tune: bool = False,
+        n_trials: int = 10,
+    ) -> Dict[str, Any]:
         import threading
 
         with self._lock:
@@ -369,7 +379,8 @@ class AutoRetrainScheduler:
                 res = run_champion_challenger_retrain(
                     horizon=horizon,
                     universe=universe,
-                    tune=False,
+                    tune=tune,
+                    n_trials=n_trials,
                     on_promote=self._on_promote,
                 )
                 with self._lock:
@@ -384,13 +395,22 @@ class AutoRetrainScheduler:
                     self._running_job = False
 
         threading.Thread(target=_worker, name=f"qa-autotrain-{horizon}", daemon=True).start()
-        return {"started": True, "horizon": horizon, "universe": universe, "status": self.status()}
+        return {
+            "started": True,
+            "horizon": horizon,
+            "universe": universe,
+            "tune": tune,
+            "n_trials": n_trials,
+            "status": self.status(),
+        }
 
     def start(
         self,
         horizons: Optional[List[str]] = None,
         universe: str = "india_market_gold_silver",
         interval_hours: float = 168.0,
+        tune: bool = False,
+        n_trials: int = 10,
     ) -> Dict[str, Any]:
         import threading
 
@@ -400,6 +420,8 @@ class AutoRetrainScheduler:
             self._horizons = list(horizons or ["intraday", "next_day", "swing", "longterm"])
             self._universe = universe
             self._interval_hours = max(1.0, float(interval_hours))
+            self._tune = bool(tune)
+            self._n_trials = max(3, int(n_trials))
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._loop, name="qa-autotrain-sched", daemon=True)
             self._thread.start()
@@ -427,7 +449,8 @@ class AutoRetrainScheduler:
                     res = run_champion_challenger_retrain(
                         horizon=h,
                         universe=self._universe,
-                        tune=False,
+                        tune=self._tune,
+                        n_trials=self._n_trials,
                         on_promote=self._on_promote,
                     )
                     with self._lock:
@@ -449,6 +472,8 @@ class AutoRetrainScheduler:
             "horizons": list(self._horizons),
             "universe": self._universe,
             "interval_hours": self._interval_hours,
+            "tune": self._tune,
+            "n_trials": self._n_trials,
             "cycles": self._cycles,
             "last_error": self._last_error,
             "last_result": self._last_result,

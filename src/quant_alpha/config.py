@@ -106,6 +106,36 @@ HORIZON_CONFIGS: Dict[str, HorizonConfig] = {
 
 # Diversified multi-asset universes (India & Precious Metals default)
 UNIVERSES: Dict[str, List[str]] = {
+    "india_nifty100_growth": [
+        # Indian Indices & Broad Market ETFs
+        "^NSEI", "^NSEBANK", "^CNXIT", "NIFTYBEES.NS", "BANKBEES.NS", "JUNIORBEES.NS", "MID150BEES.NS", "INDA",
+        # Gold & Silver ETFs + Global Bullion Proxies
+        "GOLDBEES.NS", "HDFCGOLD.NS", "GOLDCASE.NS",
+        "SILVERBEES.NS", "SILVER.NS", "SILVERIETF.NS", "HDFCSILVER.NS",
+        "GLD", "SLV", "GC=F", "SI=F",
+        # Nifty 50 + High-Growth / High-Momentum NSE Leaders
+        "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS",
+        "SBIN.NS", "BHARTIARTL.NS", "ITC.NS", "LT.NS", "KOTAKBANK.NS",
+        "AXISBANK.NS", "BAJFINANCE.NS", "BAJAJFINSV.NS", "JIOFIN.NS", "HINDUNILVR.NS",
+        "TITAN.NS", "MARUTI.NS", "M&M.NS", "TMPV.NS", "SUNPHARMA.NS",
+        "TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS", "VEDL.NS", "COALINDIA.NS",
+        "ADANIENT.NS", "ADANIPORTS.NS", "ADANIPOWER.NS", "ADANIGREEN.NS",
+        "NTPC.NS", "ONGC.NS", "POWERGRID.NS", "TATAPOWER.NS", "PFC.NS", "RECLTD.NS",
+        "TRENT.NS", "DMART.NS", "ETERNAL.NS", "SWIGGY.NS", "NAUKRI.NS", "INDIGO.NS",
+        "HCLTECH.NS", "WIPRO.NS", "TECHM.NS", "LTIM.NS", "PERSISTENT.NS", "COFORGE.NS",
+        "DIXON.NS", "POLYCAB.NS", "HAVELLS.NS", "SIEMENS.NS", "ABB.NS", "CGPOWER.NS",
+        "HAL.NS", "BEL.NS", "MAZDOCK.NS", "BDL.NS", "IRFC.NS", "RVNL.NS", "IRCTC.NS",
+        "BHEL.NS", "TITAGARH.NS", "CUMMINSIND.NS", "BHARATFORG.NS",
+        "BAJAJ-AUTO.NS", "EICHERMOT.NS", "HEROMOTOCO.NS", "TVSMOTOR.NS", "ASHOKLEY.NS",
+        "DRREDDY.NS", "CIPLA.NS", "DIVISLAB.NS", "APOLLOHOSP.NS", "LUPIN.NS", "MAXHEALTH.NS",
+        "ULTRACEMCO.NS", "GRASIM.NS", "AMBUJACEM.NS", "PIDILITIND.NS", "ASIANPAINT.NS",
+        "NESTLEIND.NS", "BRITANNIA.NS", "TATACONSUM.NS", "VARUNBEV.NS",
+        "SHRIRAMFIN.NS", "CHOLAFIN.NS", "MUTHOOTFIN.NS", "SBILIFE.NS", "HDFCLIFE.NS",
+        "ICICIGI.NS", "INDUSINDBK.NS", "BANKBARODA.NS", "PNB.NS", "CANBK.NS",
+        "DLF.NS", "LODHA.NS", "GODREJPROP.NS", "BSE.NS", "CDSL.NS", "ANGELONE.NS",
+        # Crypto Exposure
+        "BTC-USD", "ETH-USD",
+    ],
     "india_market_gold_silver": [
         # Indian Indices & Broad Market ETFs
         "^NSEI", "^NSEBANK", "^CNXIT", "NIFTYBEES.NS", "BANKBEES.NS", "JUNIORBEES.NS", "INDA",
@@ -279,8 +309,8 @@ class VerdictConfig:
 class EngineSettings:
     """Runtime settings for training, tuning, and inference."""
 
-    cache_ttl_hours_daily: float = 6.0
-    cache_ttl_hours_intraday: float = 0.5
+    cache_ttl_hours_daily: float = 1.0
+    cache_ttl_hours_intraday: float = 0.25
     cache_ttl_hours_news: float = 0.5
     n_optuna_trials: int = 12
     random_state: int = 42

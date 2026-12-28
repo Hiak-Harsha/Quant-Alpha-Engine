@@ -1549,7 +1549,7 @@ def test_autotrain_retrain_promote_reject_and_hot_reload(tmp_path, monkeypatch) 
     saved_calls = []
     reloaded = []
 
-    monkeypatch.setattr(market_feed, "fetch_universe_ohlcv", lambda *a, **kw: {})
+    monkeypatch.setattr(market_feed, "fetch_universe_ohlcv", lambda *a, **kw: ({}, {}))
     monkeypatch.setattr(macro_feed, "load_all_macro_series", lambda *a, **kw: pd.DataFrame())
     monkeypatch.setattr(pipe_mod, "build_universe_dataset", lambda *a, **kw: object())
     monkeypatch.setattr(
@@ -1588,6 +1588,18 @@ def test_autotrain_retrain_promote_reject_and_hot_reload(tmp_path, monkeypatch) 
     client = TestClient(app)
     st = client.get("/api/v1/models/autotrain/status").json()
     assert "scheduler" in st and "scheduler_running" in st["scheduler"]
+    assert "tune" in st["scheduler"] and "n_trials" in st["scheduler"]
+
+
+def test_expanded_growth_universe_and_fresh_cache_ttls() -> None:
+    from quant_alpha.config import UNIVERSES, EngineSettings
+
+    growth = UNIVERSES["india_nifty100_growth"]
+    assert len(growth) >= 100
+    assert len(growth) == len(set(growth))
+    settings = EngineSettings()
+    assert settings.cache_ttl_hours_daily <= 1.0
+    assert settings.cache_ttl_hours_intraday <= 0.25
 
 
 
