@@ -8,7 +8,7 @@ A multi-market (**India NSE/BSE** & **US NYSE/NASDAQ**) quantitative market inte
 
 ## Visual Tour (Apple × Google × Microsoft × J.P. Morgan Theme)
 
-Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8`) and complementary Midnight Slate Dark Mode (`#0b0f17` / `#111827`, `#3b82f6`), `Inter` + `JetBrains Mono` (`tabular-nums`), `Cmd/Ctrl+K` command palette, `LIVE 60s` auto-sync, and TradingView `lightweight-charts` OHLCV candlesticks across **10 specialized workspaces**.
+Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8`) and complementary Midnight Slate Dark Mode (`#0b0f17` / `#111827`, `#3b82f6`), `Inter` + `JetBrains Mono` (`tabular-nums`), `Cmd/Ctrl+K` command palette, `Cmd/Ctrl+B` collapsible sidebar, 1-click sector universe quick-chips, `LIVE 60s` auto-sync, sortable tables, and TradingView `lightweight-charts` OHLCV candlesticks across **10 specialized workspaces**.
 
 | Market Radar & Overview | Stock Research Terminal |
 | :---: | :---: |
@@ -28,6 +28,8 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 
 1. **Multi-Market Data & Feed Validation (`src/quant_alpha/data/`, `src/quant_alpha/markets/`)**:
    - Supports **India NSE/BSE** (`INR ₹`, `Asia/Kolkata`, CNC Delivery long-only & MIS Intraday rules) and **US NYSE/NASDAQ** (`USD $`, `America/New_York`) plus global commodities (`GLD`, `SLV`, `GC=F`, `SI=F`, `USO`), macro FRED series (`T10Y2Y`, `BAMLH0A0HYM2`, `DGS10`, `VIXCLS`, `DTWEXBGS`), and crypto (`BTC-USD`, `ETH-USD`).
+   - **Multi-Source Point-in-Time Store (`data/pit_store.py`)**: SQLite-backed `ohlcv_pit`, `delivery_volume` (NSE Bhavcopy adapter), and historical `universe_membership` to support survivorship-free backtesting, plus atomic `.parquet` cache writes.
+   - **Expanded & Sector-Specialized Universes (`config.py`)**: `india_nifty100_growth` (`120+` active/high-growth NSE + ETFs + bullion + crypto) plus 4 focused pockets: `india_it_leaders`, `india_bullion_rates`, `india_banking_fin`, and `india_auto_defense_infra`.
    - Enforces closed-bar filtering (`closed_bars_only=True`), 1-observation FRED publication-lag safety, and automated `assert_causal_features` leakage checks.
 
 2. **Causal HFT-Inspired Microstructure, Volatility & Regime Engine (`src/quant_alpha/features/`)**:
@@ -36,12 +38,13 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
      - **India Institutional & Derivatives Proxies**: `india_vix_level`, `india_vix_chg_5`, `india_vix_z21`, FII/USD-INR flow proxies (`india_fii_flow_proxy_5`, `india_fii_flow_proxy_21`), BankNifty-to-Nifty breadth (`india_breadth_momentum_10`), and Risk-Appetite Skew (`india_risk_appetite_21`).
      - **Live Groww L2 Order-Book Feed (`data/broker_feed.py`)**: `GET /api/v1/market/l2/{ticker}` computes real-time **OBI L1/L5**, **Micro-Price Deviation (bps)**, and **Spread (bps)** when `GROWW_ACCESS_TOKEN` is active.
      - **Statistical & Volatility Regimes**: Lo-MacKinlay Variance Ratios (`variance_ratio_5`, `variance_ratio_10`), 63-bar Rescaled-Range Hurst exponent (`hurst_proxy_63`), Jump-vs-Bipower Variation ratio (`jump_bipower_ratio`), expanding 1-step-ahead `GARCH(1,1)` conditional volatility (with corporate-action spike winsorization `v2-winsorized`), Parkinson/Garman-Klass range volatility, cross-asset rolling correlations/betas, cross-sectional peer ranks (`cs_rank_*`), and forward-filtered `GaussianHMM` regime probabilities.
-   - **Alpha Factor Evidence Registry (`registry.py`)**: Measures out-of-fold Spearman Rank IC, IC Information Ratio (`IC IR`), sign stability, and turnover proxy.
+   - **Alpha Factor Evidence Registry (`registry.py`) & Automated Factor Discovery Lab (`auto_discover.py`)**: Measures cross-sectional Spearman Rank IC, `IC IR`, sign stability, and lag-1 turnover proxy — honestly logging both accepted and rejected candidate alphas.
 
-3. **Leakage-Resistant Walk-Forward Validation & 8-Model Zoo (`src/quant_alpha/models/`)**:
+3. **Leakage-Resistant Walk-Forward Validation, Cross-Sectional Optuna Tuner & 9-Model Zoo (`src/quant_alpha/models/`)**:
    - **Validation Splits**: `PurgedWalkForwardSplit`, `PurgedKFoldSplit` (`purge_bars` + `embargo_bars`), and `split_chronological_holdout` (15% untouched final holdout).
-   - **In-Fold Causal IC Feature Pruning**: `_select_causal_features` ranks and prunes features strictly inside each training fold.
-   - **8 Model Families**:
+   - **Automated Champion–Challenger Auto-Retrain (`autotrain.py`)**: Optuna-tuned scheduler (`tuner.py` optimizes per-date **cross-sectional Rank IC** with in-fold causal feature pruning) promotes & hot-reloads only when `IC`, `Sharpe`, `Alpha`, and `Max DD` all clear strict OOS gates. Optional Telegram/Discord promotion alerts (`alerts.py`).
+   - **In-Fold Causal IC Feature Pruning**: `_select_causal_features` ranks and prunes features strictly inside CV, holdout, and production fits.
+   - **9 Model Families**:
      - `linear_ridge`: **ElasticNet / Logistic Baseline** (L1/L2 shrinkage + winsorized `RobustScaler`)
      - `lightgbm`: **LightGBM** (Leaf-wise GBDT with L1/L2 regularization)
      - `xgboost`: **XGBoost** (Depth-wise GBDT with `min_child_weight=30`, `reg_lambda=8`)
@@ -50,6 +53,7 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
      - `neural_mlp`: **Regularized Neural MLP** (Early-stopping 2-layer perceptron)
      - `classical_quant`: **Classical Multi-Signal Quant** (Trend + Momentum + Mean-Reversion + Macro + HMM Regime)
      - `cs_alpha`: **Cross-Sectional & HFT Flow Alpha** (Residual Momentum + Reversal + Low-Vol + OFI + VWAP + Isotonic calibration)
+     - `lgbm_rank_alpha`: **LightGBM Robust Huber Alpha** (Heavy-tail resistant Huber objective with strong L1/L2 regularization)
 
 4. **Realistic Backtesting, Cost Parity & PassGate (`src/quant_alpha/backtest/`, `src/quant_alpha/portfolio/`)**:
    - Exact statutory Indian delivery (`CNC`) & intraday (`MIS`, used automatically for `intraday` backtests) charges (STT, Stamp Duty, NSE/SEBI, 18% GST, ₹15.34 DP sell charge) and US SEC/FINRA TAF fees + `2.5%` rebalance hysteresis band.
@@ -80,17 +84,17 @@ Clean institutional Light Mode (`#f8fafc` / `#ffffff`, Sovereign Cobalt `#1d4ed8
 | **Classical Multi-Signal Quant** | -0.0032 | 50.01% (47.30%) | +2.71% | -3.58% | -0.804 | -4.78% | -0.491 | 0.0155 | -8.20% | No Edge vs Benchmark |
 | **HistGBDT (Regularized Binned)** | 0.0221 | 50.95% (47.30%) | +3.65% | -7.86% | -1.820 | -13.01% | -1.427 | 0.0024 | -10.97% | No Edge vs Benchmark |
 
-### 2. `next_day` (`46956` OOF / `14729` holdout rows, `205` features, default/untuned)
+### 2. `next_day` (`123110` OOF / `38384` holdout rows, `205` features, Optuna-tuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 52.31% (52.31%) | +0.00% | +268.09% | 1.889 | +0.00% | 0.000 | 1.0000 | -15.15% | Benchmark (Not Rated) |
-| **Classical Multi-Signal Quant** | -0.0079 | 50.92% (52.31%) | -1.38% | +163.06% | 1.420 | -2.32% | -0.647 | 0.8569 | -19.27% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | 0.0258 | 51.22% (52.31%) | -1.09% | +40.71% | 0.743 | -4.62% | -1.286 | 0.3539 | -15.53% | No Edge vs Benchmark |
-| **XGBoost (Depth-wise GBDT)** | 0.0460 | 51.58% (52.31%) | -0.73% | +21.94% | 0.456 | -7.37% | -1.817 | 0.1580 | -19.48% | No Edge vs Benchmark |
-| **ExtraTrees Ensemble** | 0.0134 | 51.85% (52.31%) | -0.45% | +20.46% | 0.417 | -8.55% | -1.980 | 0.1446 | -15.81% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | 0.0300 | 51.36% (52.31%) | -0.95% | -7.95% | -0.102 | -15.47% | -4.029 | 0.0124 | -32.52% | No Edge vs Benchmark |
-| **ElasticNet / Logistic Baseline** | -0.0098 | 51.79% (52.31%) | -0.52% | -9.26% | -0.185 | -10.99% | -3.058 | 0.0071 | -24.34% | No Edge vs Benchmark |
-| **HistGBDT (Regularized Binned)** | 0.0220 | 51.02% (52.31%) | -1.28% | -23.94% | -0.376 | -23.11% | -5.816 | 0.0021 | -44.97% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 51.97% (51.97%) | +0.00% | +382.02% | 2.113 | +0.00% | 0.000 | 1.0000 | -18.46% | Benchmark (Not Rated) |
+| **Classical Multi-Signal Quant** | 0.0084 | 50.92% (51.97%) | -1.05% | +192.41% | 1.578 | -3.64% | -1.117 | 0.9593 | -20.24% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | 0.0938 | 53.20% (51.97%) | +1.23% | +61.67% | 1.193 | +1.04% | 0.283 | 0.8367 | -9.56% | No Edge vs Benchmark |
+| **ElasticNet / Logistic Baseline** | 0.0923 | 53.70% (51.97%) | +1.73% | +62.14% | 1.162 | -1.10% | -0.312 | 0.8147 | -14.03% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0939 | 54.21% (51.97%) | +2.24% | +53.54% | 1.046 | -2.45% | -0.725 | 0.7411 | -9.37% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | 0.0915 | 54.08% (51.97%) | +2.11% | +46.56% | 0.978 | -2.46% | -0.733 | 0.6850 | -10.46% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | 0.0926 | 54.05% (51.97%) | +2.09% | +41.44% | 0.957 | -1.80% | -0.578 | 0.6742 | -10.82% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | 0.0733 | 52.86% (51.97%) | +0.89% | +40.57% | 0.892 | -1.87% | -0.526 | 0.6203 | -9.06% | No Edge vs Benchmark |
 
 ### 3. `swing` (`46710` OOF / `14650` holdout rows, `205` features, default/untuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
@@ -143,7 +147,7 @@ Open **`http://127.0.0.1:8000`** (`Ctrl+K` / `Cmd+K` for command palette).
 
 ### 4. Verification, Auto-Sync Benchmarks & Broker / Security Env Vars
 ```powershell
-.\.venv\Scripts\pytest.exe -v   # 44 unit, leakage, autotrain, PIT store, factor lab, MCP, alerts, universe & API tests
+.\.venv\Scripts\pytest.exe -v   # 45 unit, leakage, autotrain, PIT store, factor lab, tuner, MCP, alerts, universe & API tests
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\python.exe scripts\sync_readme_benchmarks.py --check
 ```
