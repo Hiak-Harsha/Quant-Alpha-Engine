@@ -223,7 +223,6 @@ def train_and_evaluate_walkforward(
     )
 
     regime_cols = ["regime_state", "prob_regime_bull", "prob_regime_chop", "prob_regime_crisis"]
-    full_features = base_features + regime_cols
 
     oof_chunks: List[pd.DataFrame] = []
 
@@ -338,6 +337,9 @@ def train_and_evaluate_walkforward(
 
         X_dev_full = pd.concat([X_base.reset_index(drop=True), dev_reg_feats.reset_index(drop=True)], axis=1)
         X_ho_full = pd.concat([ho_X_base.reset_index(drop=True), ho_reg_feats.reset_index(drop=True)], axis=1)
+        dev_sel_cols = _select_causal_features(X_dev_full, y_vol)
+        X_dev_sel = X_dev_full[dev_sel_cols]
+        X_ho_sel = X_ho_full[dev_sel_cols]
 
         holdout_df = holdout_panel[
             [
@@ -357,22 +359,28 @@ def train_and_evaluate_walkforward(
 
         for m in models:
             reg_m, clf_m = build_model_pair(m, params=tuned_params.get(m), random_state=random_state)
-            reg_m.fit(X_dev_full, y_vol)
-            clf_m.fit(X_dev_full, y_dir)
-            pv = np.clip(reg_m.predict(X_ho_full), -3.0, 3.0)
-            pu = clf_m.predict_proba(X_ho_full)[:, 1]
+            reg_m.fit(X_dev_sel, y_vol)
+            clf_m.fit(X_dev_sel, y_dir)
+            pv = np.clip(reg_m.predict(X_ho_sel), -3.0, 3.0)
+            pu = clf_m.predict_proba(X_ho_sel)[:, 1]
             holdout_df[f"pred_vol_{m}"] = pv
             holdout_df[f"pred_ret_{m}"] = pv * holdout_df["horizon_vol"].to_numpy()
             holdout_df[f"prob_up_{m}"] = pu
 
-        w_vec = np.array([weights[m] for m in models])
         ho_vol_mat = np.column_stack([holdout_df[f"pred_vol_{m}"].to_numpy() for m in models])
         ho_prob_mat = np.column_stack([holdout_df[f"prob_up_{m}"].to_numpy() for m in models])
-        holdout_df["pred_vol_ensemble"] = ho_vol_mat @ w_vec
-        holdout_df["prob_up_ensemble"] = ho_prob_mat @ w_vec
+        if "regime_state" in holdout_df.columns and regime_weights:
+            ho_reg = holdout_df["regime_state"].round().fillna(1).astype(int).to_numpy()
+            ho_w_mat = np.vstack([[regime_weights.get(int(rv), weights)[m] for m in models] for rv in ho_reg])
+            holdout_df["pred_vol_ensemble"] = np.sum(ho_vol_mat * ho_w_mat, axis=1)
+            holdout_df["prob_up_ensemble"] = np.sum(ho_prob_mat * ho_w_mat, axis=1)
+        else:
+            w_vec = np.array([weights[m] for m in models])
+            holdout_df["pred_vol_ensemble"] = ho_vol_mat @ w_vec
+            holdout_df["prob_up_ensemble"] = ho_prob_mat @ w_vec
         holdout_df["pred_ret_ensemble"] = holdout_df["pred_vol_ensemble"] * holdout_df["horizon_vol"]
 
-    # Fit final production models on 100% of available canonical history
+    # Fit final production models on 100% of available canonical history with causal pruning
     X_all_base = panel[base_features].copy()
     y_all_vol = panel[dataset.target_vol_ret_col].to_numpy(dtype=float)
     y_all_dir = panel[dataset.target_dir_col].to_numpy(dtype=int)
@@ -381,22 +389,24 @@ def train_and_evaluate_walkforward(
     final_regime = MarketRegimeDetector(random_state=random_state).fit(X_all_base, timestamps=all_ts)
     full_regime_df = final_regime.predict_proba(X_all_base, timestamps=all_ts)
     X_full = pd.concat([X_all_base.reset_index(drop=True), full_regime_df.reset_index(drop=True)], axis=1)
+    prod_sel_cols = _select_causal_features(X_full, y_all_vol)
+    X_full_sel = X_full[prod_sel_cols]
 
     final_models: Dict[str, Tuple[Any, Any]] = {}
     for m in models:
         reg_model, clf_model = build_model_pair(m, params=tuned_params.get(m), random_state=random_state)
-        reg_model.fit(X_full, y_all_vol)
-        clf_model.fit(X_full, y_all_dir)
+        reg_model.fit(X_full_sel, y_all_vol)
+        clf_model.fit(X_full_sel, y_all_dir)
         final_models[m] = (reg_model, clf_model)
 
     shap_df = pd.DataFrame()
     if "lightgbm" in final_models:
-        shap_df = _compute_global_shap(final_models["lightgbm"][0], X_full)
+        shap_df = _compute_global_shap(final_models["lightgbm"][0], X_full_sel)
 
     result = MultiModelEnsembleResult(
         horizon_name=horizon_cfg.name,
         oof_predictions=oof_df,
-        feature_cols=full_features,
+        feature_cols=prod_sel_cols,
         model_names=models,
         ensemble_weights=weights,
         tuned_params=tuned_params,

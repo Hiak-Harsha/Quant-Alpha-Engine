@@ -901,7 +901,7 @@ def create_app() -> FastAPI:
         ticker: Optional[str] = Query(default=None),
         limit: int = Query(default=100, ge=1, le=500),
     ) -> Dict[str, Any]:
-        news_df = fetch_all_news(tickers=[ticker] if ticker else None, limit_per_feed=10)
+        news_df = fetch_all_news(tickers=[ticker] if ticker else [])
         if news_df is not None and not news_df.empty:
             scored = score_news_dataframe(news_df)
             try:

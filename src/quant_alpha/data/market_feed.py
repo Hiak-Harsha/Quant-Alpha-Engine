@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import re
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -200,7 +202,16 @@ def fetch_ohlcv(
             if interval == "1d" and not norm.empty:
                 norm = _repair_trailing_daily_nan(tk, raw, norm)
             if not norm.empty:
-                norm.to_parquet(cpath)
+                tmp_path = cpath.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+                try:
+                    norm.to_parquet(tmp_path)
+                    os.replace(tmp_path, cpath)
+                finally:
+                    if tmp_path.exists():
+                        try:
+                            tmp_path.unlink()
+                        except OSError:
+                            pass
                 return norm
         except Exception as exc:
             last_err = exc

@@ -189,10 +189,10 @@ def check_horizon_drift_and_log(horizon: str = "next_day", db_path=None) -> Dict
     sample_count = 0
     try:
         ledger = PaperLedger()
-        rep = ledger.build_report()
+        rep = ledger.get_summary()
         sample_count = int(rep.get("matured_count") or 0)
-        if sample_count > 0 and rep.get("directional_accuracy_pct") is not None:
-            live_hit = float(rep["directional_accuracy_pct"])
+        if sample_count > 0 and rep.get("hit_rate_pct") is not None:
+            live_hit = float(rep["hit_rate_pct"])
     except Exception:
         pass
 

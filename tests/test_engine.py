@@ -1597,9 +1597,37 @@ def test_expanded_growth_universe_and_fresh_cache_ttls() -> None:
     growth = UNIVERSES["india_nifty100_growth"]
     assert len(growth) >= 100
     assert len(growth) == len(set(growth))
+    assert "LTIM.NS" not in growth and "VARUNBEV.NS" not in growth
+    assert "VBL.NS" in growth
     settings = EngineSettings()
     assert settings.cache_ttl_hours_daily <= 1.0
     assert settings.cache_ttl_hours_intraday <= 0.25
+
+
+def test_audit_regression_news_history_and_drift_summary(tmp_path, monkeypatch) -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.models import autotrain
+    from quant_alpha.paper.ledger import PaperLedger
+
+    app_mod = importlib.import_module("quant_alpha.api.app")
+    monkeypatch.setattr(app_mod, "fetch_all_news", lambda *a, **kw: pd.DataFrame())
+    client = TestClient(app_mod.create_app())
+    r = client.get("/api/v1/news/history?limit=10")
+    assert r.status_code == 200
+    assert "events" in r.json()
+
+    # Drift detector must read PaperLedger.get_summary()["hit_rate_pct"]
+    monkeypatch.setattr(
+        PaperLedger,
+        "get_summary",
+        lambda self: {"matured_count": 30, "hit_rate_pct": 44.0},
+    )
+    drift_res = autotrain.check_horizon_drift_and_log("next_day", db_path=tmp_path / "drift.db")
+    assert drift_res["drift"]["sample_count"] == 30
+    assert drift_res["drift"]["live_hit_rate_pct"] == 44.0
 
 
 
