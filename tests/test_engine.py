@@ -1721,6 +1721,24 @@ def test_auto_discover_alerts_mcp_and_new_routes(tmp_path) -> None:
     assert client.get("/api/v1/alerts/status").status_code == 200
 
 
+def test_tuner_cross_sectional_ic_and_infold_pruning() -> None:
+    from quant_alpha.models.tuner import _cross_sectional_rank_ic, _select_fold_features
+
+    rng = np.random.default_rng(12)
+    dates = pd.Series(np.repeat(pd.date_range("2025-01-01", periods=10, freq="B"), 10))
+    y = rng.normal(size=100)
+    # Perfect cross-sectional ranking with date-shifted beta noise
+    p_good = y + np.repeat(rng.normal(0, 0.2, size=10), 10)
+    ic_good = _cross_sectional_rank_ic(y, p_good, dates)
+    assert ic_good > 0.90
+
+    X = pd.DataFrame(rng.normal(size=(100, 30)), columns=[f"feat_{i}" for i in range(30)])
+    X["sig_classical_trend"] = y * 0.5
+    sel = _select_fold_features(X, y, min_abs_ic=0.05, min_keep=10)
+    assert "sig_classical_trend" in sel
+    assert len(sel) >= 10
+
+
 
 
 
