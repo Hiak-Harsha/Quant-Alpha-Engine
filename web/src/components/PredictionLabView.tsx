@@ -39,7 +39,7 @@ export function PredictionLabView({ horizon }: Props) {
         <div className="empty-state">No evaluation rows available for this split.</div>
       ) : (
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table" aria-label={title}>
             <thead>
               <tr>
                 <th>Model</th>

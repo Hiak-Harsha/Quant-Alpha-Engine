@@ -28,14 +28,14 @@ if TYPE_CHECKING:
 DEFAULT_LEDGER_PATH = PROJECT_ROOT / "paper_trading" / "paper_ledger.db"
 
 _INTERVAL_DELTAS: Dict[str, pd.Timedelta] = {
-    "1m": pd.Timedelta(seconds=60),
-    "2m": pd.Timedelta(seconds=120),
-    "5m": pd.Timedelta(seconds=300),
-    "15m": pd.Timedelta(seconds=900),
-    "30m": pd.Timedelta(seconds=1800),
-    "60m": pd.Timedelta(seconds=3600),
-    "1h": pd.Timedelta(seconds=3600),
-    "90m": pd.Timedelta(seconds=5400),
+    "1m": pd.Timedelta(60, unit="s"),
+    "2m": pd.Timedelta(120, unit="s"),
+    "5m": pd.Timedelta(300, unit="s"),
+    "15m": pd.Timedelta(900, unit="s"),
+    "30m": pd.Timedelta(1800, unit="s"),
+    "60m": pd.Timedelta(3600, unit="s"),
+    "1h": pd.Timedelta(3600, unit="s"),
+    "90m": pd.Timedelta(5400, unit="s"),
 }
 
 

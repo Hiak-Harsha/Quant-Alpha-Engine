@@ -44,11 +44,11 @@ export function PortfolioRiskView({ horizon, universe }: Props) {
           Historical annualized volatility, 95% Value-at-Risk (VaR), 95% Expected Shortfall (CVaR), and maximum drawdown
           for {universe}.
         </p>
-        {loading && <div className="empty-state">Computing portfolio risk & correlation matrix...</div>}
+        {loading && <div className="skeleton" style={{ height: "120px" }} aria-busy="true" aria-label="Loading portfolio risk metrics" />}
         {error && <div className="error-banner">{error}</div>}
         {!loading && riskRows.length > 0 && (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table" aria-label="Tail Risk and Volatility Table">
               <thead>
                 <tr>
                   <th>Instrument</th>

@@ -17,12 +17,15 @@ export function ResearchLibraryView() {
   const [papers, setPapers] = useState<Paper[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
+    setError(null);
     api
       .getResearchLibrary()
       .then((res) => setPapers(res.papers ?? []))
+      .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
   }, []);
 
@@ -38,7 +41,7 @@ export function ResearchLibraryView() {
             Peer-reviewed literature, econometric foundations, and implementation status in Quant Alpha Engine.
           </p>
         </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <select aria-label="Filter Research Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           {statuses.map((s) => (
             <option key={s} value={s}>
               {s}
@@ -47,11 +50,12 @@ export function ResearchLibraryView() {
         </select>
       </div>
 
+      {error && <div className="error-banner">{error}</div>}
       {loading ? (
-        <div className="empty-state">Loading research library...</div>
+        <div className="skeleton" style={{ height: "120px" }} aria-busy="true" aria-label="Loading research library" />
       ) : (
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table" aria-label="Research Library Table">
             <thead>
               <tr>
                 <th>ID</th>

@@ -39,8 +39,20 @@ export function AlphaDiscoveryView({ horizon }: Props) {
   const [discovering, setDiscovering] = useState(false);
   const [discNotice, setDiscNotice] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState("ALL");
+  const [sortBy, setSortBy] = useState<"mean_ic" | "ic_ir" | "positive_ic_pct" | "turnover_proxy">("ic_ir");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const toggleSort = (col: "mean_ic" | "ic_ir" | "positive_ic_pct" | "turnover_proxy") => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortBy(col);
+      setSortDir("desc");
+    }
+  };
+  const sortIcon = (col: string) => (sortBy === col ? (sortDir === "desc" ? " ↓" : " ↑") : "");
 
   const loadData = useCallback(() => {
     setLoading(true);
@@ -77,7 +89,13 @@ export function AlphaDiscoveryView({ horizon }: Props) {
   };
 
   const categories = ["ALL", ...Array.from(new Set(factors.map((f) => f.category)))];
-  const visible = filterCat === "ALL" ? factors : factors.filter((f) => f.category === filterCat);
+  const visible = (filterCat === "ALL" ? factors : factors.filter((f) => f.category === filterCat))
+    .slice()
+    .sort((a, b) => {
+      const av = Math.abs(Number(a[sortBy] ?? 0));
+      const bv = Math.abs(Number(b[sortBy] ?? 0));
+      return sortDir === "desc" ? bv - av : av - bv;
+    });
 
   const badgeClass = (status: string) => {
     if (status === "STRONG_EVIDENCE") return "badge-bull";
@@ -213,15 +231,15 @@ export function AlphaDiscoveryView({ horizon }: Props) {
 
         {visible.length > 0 && (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table" aria-label="Alpha Factor Evidence Registry">
               <thead>
                 <tr>
                   <th>Feature</th>
                   <th>Category</th>
-                  <th className="num">Mean IC</th>
-                  <th className="num">IC IR</th>
-                  <th className="num">Pos IC %</th>
-                  <th className="num">Turnover</th>
+                  <th className="num" style={{ cursor: "pointer" }} onClick={() => toggleSort("mean_ic")}>Mean IC{sortIcon("mean_ic")}</th>
+                  <th className="num" style={{ cursor: "pointer" }} onClick={() => toggleSort("ic_ir")}>IC IR{sortIcon("ic_ir")}</th>
+                  <th className="num" style={{ cursor: "pointer" }} onClick={() => toggleSort("positive_ic_pct")}>Pos IC %{sortIcon("positive_ic_pct")}</th>
+                  <th className="num" style={{ cursor: "pointer" }} onClick={() => toggleSort("turnover_proxy")}>Turnover{sortIcon("turnover_proxy")}</th>
                   <th className="num">Bars</th>
                   <th>Evidence Status</th>
                 </tr>

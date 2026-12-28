@@ -616,7 +616,7 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
             </button>
             <button
               className={`btn ${ordSide === "SELL" ? "btn-primary" : ""}`}
-              style={ordSide === "SELL" ? { background: "var(--red)", borderColor: "var(--red)", color: "#fbf4e1" } : undefined}
+              style={ordSide === "SELL" ? { background: "var(--red)", borderColor: "var(--red)", color: "var(--accent-text)" } : undefined}
               onClick={() => setOrdSide("SELL")}
             >
               SELL

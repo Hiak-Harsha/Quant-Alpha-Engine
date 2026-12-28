@@ -25,6 +25,17 @@ export function BacktestView({ horizon }: Props) {
   const [data, setData] = useState<BacktestResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<string>("sharpe");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const toggleSort = (col: string) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortBy(col);
+      setSortDir("desc");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -47,9 +58,25 @@ export function BacktestView({ horizon }: Props) {
     };
   }, [horizon]);
 
-  if (loading && !data) return <div className="panel">Loading out-of-sample walk-forward proof for {horizon}...</div>;
-  if (error) return <div className="banner-warn">{error}</div>;
-  if (!data) return null;
+  if (loading && !data) {
+    return (
+      <div className="panel" aria-busy="true" aria-label="Loading backtest leaderboard">
+        <div className="skeleton" style={{ height: "24px", width: "45%", marginBottom: "0.75rem" }} />
+        <div className="skeleton" style={{ height: "160px" }} />
+      </div>
+    );
+  }
+  if (error) return <div className="error-banner">{error}</div>;
+  if (!data || data.leaderboard.length === 0) {
+    return <div className="empty-state">No out-of-sample walk-forward results found for &ldquo;{horizon}&rdquo;.</div>;
+  }
+
+  const sortedLeaderboard = [...data.leaderboard].sort((a, b) => {
+    const av = Number((a as Record<string, unknown>)[sortBy] ?? 0);
+    const bv = Number((b as Record<string, unknown>)[sortBy] ?? 0);
+    return sortDir === "desc" ? bv - av : av - bv;
+  });
+  const sortIcon = (col: string) => (sortBy === col ? (sortDir === "desc" ? " ↓" : " ↑") : "");
 
   const eqKeys =
     data.equity_curves.length > 0
@@ -75,27 +102,27 @@ export function BacktestView({ horizon }: Props) {
           </div>
         </div>
         <div className="table-scroll">
-          <table>
+          <table aria-label="Strategy Backtest Leaderboard">
             <thead>
               <tr>
                 <th>Strategy</th>
-                <th>IC</th>
-                <th>Hit %</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("spearman_ic")}>IC{sortIcon("spearman_ic")}</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("hit_rate_pct")}>Hit %{sortIcon("hit_rate_pct")}</th>
                 <th>Long Base %</th>
-                <th>Return %</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("total_return_pct")}>Return %{sortIcon("total_return_pct")}</th>
                 <th>Vol %</th>
-                <th>Sharpe</th>
-                <th>Alpha %/yr</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("sharpe")}>Sharpe{sortIcon("sharpe")}</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("alpha_ann_pct")}>Alpha %/yr{sortIcon("alpha_ann_pct")}</th>
                 <th>Beta</th>
-                <th>HAC t</th>
-                <th>DSR</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("hac_t_stat")}>HAC t{sortIcon("hac_t_stat")}</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("dsr_prob")}>DSR{sortIcon("dsr_prob")}</th>
                 <th>ECE</th>
-                <th>Max DD %</th>
+                <th style={{ cursor: "pointer" }} onClick={() => toggleSort("max_drawdown_pct")}>Max DD %{sortIcon("max_drawdown_pct")}</th>
                 <th>Verdict</th>
               </tr>
             </thead>
             <tbody>
-              {data.leaderboard.map((row) => (
+              {sortedLeaderboard.map((row) => (
                 <tr key={String(row.strategy)}>
                   <td style={{ fontWeight: 700 }}>{row.strategy}</td>
                   <td className="num">{Number(row.spearman_ic ?? 0).toFixed(4)}</td>
