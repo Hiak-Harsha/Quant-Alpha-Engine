@@ -85,6 +85,21 @@ def _default_news_db_path():
     return DATA_CACHE_DIR / "news_history.db"
 
 
+def _extract_sentiment(row: Any) -> float:
+    """Extract a finite sentiment score in [-1.0, 1.0] from scored news rows."""
+    for key in ("sentiment_score", "sentiment", "compound"):
+        val = row.get(key)
+        if val is None or (isinstance(val, str) and not val.strip()):
+            continue
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            continue
+        if np.isfinite(num):
+            return float(np.clip(num, -1.0, 1.0))
+    return 0.0
+
+
 def record_news_events(news_df: Optional[pd.DataFrame], db_path=None) -> int:
     """Persist fetched/scored news articles with event tags to SQLite for future training."""
     if news_df is None or news_df.empty:
@@ -92,7 +107,9 @@ def record_news_events(news_df: Optional[pd.DataFrame], db_path=None) -> int:
     path = db_path or _default_news_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     inserted = 0
-    with sqlite3.connect(str(path)) as conn:
+    from quant_alpha.db import connect_sqlite
+
+    with connect_sqlite(path) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS news_events (
@@ -108,12 +125,14 @@ def record_news_events(news_df: Optional[pd.DataFrame], db_path=None) -> int:
             """
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_news_ticker ON news_events (ticker, recorded_ts DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_news_published ON news_events (published_at, ticker)")
         now = time.time()
         for _, row in news_df.iterrows():
             title = str(row.get("title") or row.get("headline") or "").strip()
             if not title:
                 continue
             tags = ",".join(classify_event_tags(title))
+            sentiment = _extract_sentiment(row)
             try:
                 cur = conn.execute(
                     """
@@ -127,7 +146,7 @@ def record_news_events(news_df: Optional[pd.DataFrame], db_path=None) -> int:
                         str(row.get("ticker") or "MACRO").upper(),
                         str(row.get("source") or ""),
                         title,
-                        float(row.get("sentiment") or row.get("compound") or 0.0),
+                        sentiment,
                         tags,
                     ),
                 )

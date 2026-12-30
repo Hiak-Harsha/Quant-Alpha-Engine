@@ -118,9 +118,9 @@ class PaperLedger:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
-        return conn
+        from quant_alpha.db import connect_sqlite
+
+        return connect_sqlite(self.db_path, row_factory=sqlite3.Row)
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
@@ -162,10 +162,97 @@ class PaperLedger:
                     mfe_pct REAL,
                     mae_pct REAL,
                     evaluated_at_utc TEXT,
+                    model_version TEXT,
+                    top_drivers_json TEXT,
+                    headlines_json TEXT,
+                    review_note TEXT,
+                    error_tag TEXT,
                     UNIQUE(ticker, horizon_name, as_of_timestamp)
                 )
                 """
             )
+            # Safe additive migrations for existing DBs
+            existing_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(paper_predictions)").fetchall()
+            }
+            for col_name, col_type in (
+                ("model_version", "TEXT"),
+                ("top_drivers_json", "TEXT"),
+                ("headlines_json", "TEXT"),
+                ("review_note", "TEXT"),
+                ("error_tag", "TEXT"),
+            ):
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE paper_predictions ADD COLUMN {col_name} {col_type}")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pred_date_horizon ON paper_predictions (as_of_timestamp DESC, horizon_name)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pred_ticker_date ON paper_predictions (ticker, as_of_timestamp DESC)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pred_status_horizon ON paper_predictions (status, horizon_name)"
+            )
+
+    def update_prediction_review(
+        self,
+        pred_id: int,
+        review_note: Optional[str] = None,
+        error_tag: Optional[str] = None,
+    ) -> bool:
+        """Persist subjective post-mortem notes/tags for any archived prediction."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE paper_predictions
+                SET review_note = COALESCE(?, review_note),
+                    error_tag = COALESCE(?, error_tag)
+                WHERE id = ?
+                """,
+                (review_note, error_tag, int(pred_id)),
+            )
+            return bool(cur.rowcount)
+
+    def get_prediction_archive(
+        self,
+        as_of_date: Optional[str] = None,
+        horizon_name: Optional[str] = None,
+        ticker: Optional[str] = None,
+        limit: int = 200,
+    ) -> List[Dict[str, Any]]:
+        """Query archived predictions with optional date/horizon/ticker filters."""
+        clauses: List[str] = []
+        params: List[Any] = []
+        if as_of_date:
+            clauses.append("as_of_timestamp LIKE ?")
+            params.append(f"{str(as_of_date)[:10]}%")
+        if horizon_name:
+            clauses.append("horizon_name = ?")
+            params.append(str(horizon_name))
+        if ticker:
+            clauses.append("UPPER(ticker) = ?")
+            params.append(str(ticker).upper().strip())
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        safe_limit = max(1, min(int(limit), 1000))
+        params.append(safe_limit)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM paper_predictions {where_sql} ORDER BY as_of_timestamp DESC, ticker ASC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            for jkey in ("model_preds_json", "top_drivers_json", "headlines_json"):
+                raw = item.get(jkey)
+                if raw:
+                    try:
+                        item[jkey.replace("_json", "")] = json.loads(raw)
+                    except Exception:
+                        item[jkey.replace("_json", "")] = None
+            out.append(item)
+        return out
 
     def log_prediction(
         self,
@@ -179,6 +266,9 @@ class PaperLedger:
         direction = _direction_from_verdict(report.verdict)
         news_sent = float((report.news_summary or {}).get("composite_sentiment", 0.0))
         model_preds_json = json.dumps(report.model_breakdown)
+        top_drivers_json = json.dumps(getattr(report, "top_drivers", None) or [])
+        headlines_json = json.dumps((report.news_summary or {}).get("top_headlines", []))
+        model_version = str(getattr(report, "model_version", "") or "")
 
         with self._connect() as conn:
             cur = conn.execute(
@@ -189,8 +279,9 @@ class PaperLedger:
                     quant_expected_ret_pct, composite_expected_ret_pct,
                     prob_up_pct, model_agreement_pct, suggested_allocation_pct,
                     stop_loss_price, take_profit_price, garch_ann_vol_pct,
-                    regime_label, news_sentiment, cost_hurdle_pct, model_preds_json, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
+                    regime_label, news_sentiment, cost_hurdle_pct, model_preds_json,
+                    model_version, top_drivers_json, headlines_json, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
                 """,
                 (
                     ts_now,
@@ -213,6 +304,9 @@ class PaperLedger:
                     news_sent,
                     float(report.cost_hurdle_pct),
                     model_preds_json,
+                    model_version,
+                    top_drivers_json,
+                    headlines_json,
                 ),
             )
             if cur.rowcount == 0:

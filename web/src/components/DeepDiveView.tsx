@@ -463,6 +463,7 @@ export function DeepDiveView({
                 <h3 className="panel-title">{detail.report.ticker} — TradingView OHLCV &amp; ATR Guardrails</h3>
               </div>
               <CandlestickChart
+                ticker={detail.report.ticker}
                 data={detail.history}
                 stopLoss={detail.report.stop_loss_price}
                 takeProfit={detail.report.take_profit_price}

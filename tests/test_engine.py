@@ -1739,6 +1739,138 @@ def test_tuner_cross_sectional_ic_and_infold_pruning() -> None:
     assert len(sel) >= 10
 
 
+def test_record_news_events_extracts_sentiment_score(tmp_path) -> None:
+    from quant_alpha.features.shock_events import get_news_event_history, record_news_events
+
+    db_path = tmp_path / "news_history.db"
+    df = pd.DataFrame(
+        [
+            {
+                "published_at": "2026-12-30T10:00:00Z",
+                "ticker": "RELIANCE.NS",
+                "source": "TestWire",
+                "title": "Reliance wins major renewable energy contract",
+                "sentiment_score": 0.72,
+            },
+            {
+                "published_at": "2026-12-30T11:00:00Z",
+                "ticker": "INFY.NS",
+                "source": "TestWire",
+                "title": "Infosys faces regulatory probe",
+                "sentiment": -0.55,
+            },
+            {
+                "published_at": "2026-12-30T12:00:00Z",
+                "ticker": "MACRO",
+                "source": "TestWire",
+                "title": "Central bank rate decision unchanged",
+                "sentiment_score": float("nan"),
+                "compound": 0.15,
+            },
+            {
+                "published_at": "2026-12-30T13:00:00Z",
+                "ticker": "TCS.NS",
+                "source": "TestWire",
+                "title": "TCS guidance surge",
+                "sentiment_score": 1.8,
+            },
+        ]
+    )
+    inserted = record_news_events(df, db_path=db_path)
+    assert inserted == 4
+
+    rows = get_news_event_history(limit=10, db_path=db_path)
+    by_ticker = {r["ticker"]: r["sentiment"] for r in rows}
+    assert by_ticker["RELIANCE.NS"] == pytest.approx(0.72)
+    assert by_ticker["INFY.NS"] == pytest.approx(-0.55)
+    assert by_ticker["MACRO"] == pytest.approx(0.15)
+    assert by_ticker["TCS.NS"] == pytest.approx(1.0)
+
+
+def test_esg_store_and_causal_alignment(tmp_path) -> None:
+    from quant_alpha.data.esg_feed import ESGStore, build_causal_esg_features
+
+    store = ESGStore(db_path=tmp_path / "esg.db")
+    n = store.upsert_ratings(
+        [
+            {
+                "ticker": "RELIANCE.NS",
+                "as_of_date": "2026-12-20",
+                "env_score": 25.0,
+                "soc_score": 18.0,
+                "gov_score": 12.0,
+                "total_score": 55.0,
+                "controversy_level": 2.0,
+            }
+        ],
+        source="test",
+    )
+    assert n == 1
+    assert store.status()["n_rows"] == 1
+
+    idx = pd.date_range("2026-12-18", periods=6, freq="D")
+    feats = build_causal_esg_features("RELIANCE.NS", idx, store.load_dataframe(), publication_lag_days=1)
+    # Must be 0.0 before publication_lag_days (+1 day -> 2026-12-21)
+    assert feats.loc["2026-12-20", "esg_total_score"] == pytest.approx(0.0)
+    assert feats.loc["2026-12-21", "esg_total_score"] == pytest.approx(55.0)
+    assert feats.loc["2026-12-22", "esg_gov_score"] == pytest.approx(12.0)
+
+
+def test_historical_news_causal_lag_and_features() -> None:
+    from quant_alpha.data.historical_news_feed import build_causal_news_features
+
+    idx = pd.date_range("2026-12-21", periods=5, freq="D")
+    news_df = pd.DataFrame(
+        [
+            {
+                "published_at": "2026-12-22T12:00:00Z",
+                "ticker": "INFY.NS",
+                "sentiment": 0.80,
+                "event_tags": "geopolitical",
+            }
+        ]
+    )
+    feats = build_causal_news_features("INFY.NS", idx, news_df, lag_bars=1)
+    # News on Dec 22 must NOT leak onto Dec 22; it appears on Dec 23
+    assert feats.loc["2026-12-22", "sent_score_1d"] == pytest.approx(0.0)
+    assert feats.loc["2026-12-23", "sent_score_1d"] == pytest.approx(0.80)
+    assert feats.loc["2026-12-23", "news_shock_flag"] == pytest.approx(1.0)
+    assert feats.loc["2026-12-23", "geo_event_flag"] == pytest.approx(1.0)
+
+
+def test_sqlite_wal_slippage_and_archive_api(tmp_path) -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.db import connect_sqlite
+    from quant_alpha.paper.ledger import PaperLedger
+    from quant_alpha.paper.simulator import PaperBrokerSimulator
+
+    db_file = tmp_path / "wal_check.db"
+    with connect_sqlite(db_file) as conn:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    assert str(mode).lower() == "wal"
+
+    sim = PaperBrokerSimulator(db_path=tmp_path / "sim.db")
+    slip = sim.estimate_liquidity_slippage_bps(order_notional=100000, avg_daily_value=10000000)
+    assert slip > 2.5
+    snap = sim.record_equity_snapshot("india_inr_desk")
+    assert snap["account_id"] == "india_inr_desk"
+    assert len(sim.get_equity_history("india_inr_desk")) == 1
+
+    ledger = PaperLedger(db_path=tmp_path / "ledger.db")
+    assert ledger.get_prediction_archive(limit=10) == []
+
+    app_mod = importlib.import_module("quant_alpha.api.app")
+    client = TestClient(app_mod.create_app())
+    assert client.get("/api/v1/data/esg/status").status_code == 200
+    assert client.get("/api/v1/predictions/archive").status_code == 200
+    assert client.get("/api/v1/paper/equity-history").status_code == 200
+
+
+
+
 
 
 

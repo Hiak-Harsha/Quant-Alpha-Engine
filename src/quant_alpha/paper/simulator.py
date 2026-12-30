@@ -48,9 +48,59 @@ class PaperBrokerSimulator:
         self.ensure_account("us_usd_desk", "US NYSE/NASDAQ Paper Desk (USD)", starting_cash=25000.0, market="US", currency="USD")
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=15)
-        conn.row_factory = sqlite3.Row
-        return conn
+        from quant_alpha.db import connect_sqlite
+
+        return connect_sqlite(self.db_path, timeout=15.0, row_factory=sqlite3.Row)
+
+    @staticmethod
+    def estimate_liquidity_slippage_bps(
+        order_notional: float,
+        avg_daily_value: float,
+        base_spread_bps: float = 5.0,
+        impact_coeff: float = 25.0,
+    ) -> float:
+        """Estimate half-spread + square-root market-impact slippage in basis points."""
+        half_spread = max(0.0, float(base_spread_bps)) * 0.5
+        adv = max(float(avg_daily_value), 1.0)
+        participation = max(0.0, float(order_notional)) / adv
+        impact = float(impact_coeff) * (participation ** 0.5)
+        return round(min(half_spread + impact, 250.0), 3)
+
+    def record_equity_snapshot(self, account_id: str) -> Dict[str, Any]:
+        """Persist a daily mark-to-market equity snapshot for P&L attribution & drawdown tracking."""
+        snap = self.get_portfolio_snapshot(account_id)
+        today = pd.Timestamp.utcnow().strftime("%Y-%m-%d")
+        ts_now = pd.Timestamp.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO sim_equity_snapshots
+                (account_id, snap_date, recorded_at_utc, cash_balance, market_value, total_equity, unrealized_pnl, realized_pnl, total_fees_paid, net_return_pct)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    account_id,
+                    today,
+                    ts_now,
+                    float(snap.get("cash_balance", 0.0)),
+                    float(snap.get("market_value", 0.0)),
+                    float(snap.get("total_equity", 0.0)),
+                    float(snap.get("unrealized_pnl", 0.0)),
+                    float(snap.get("realized_pnl", 0.0)),
+                    float(snap.get("total_fees_paid", 0.0)),
+                    float(snap.get("net_return_pct", 0.0)),
+                ),
+            )
+        return {"account_id": account_id, "snap_date": today, "total_equity": snap.get("total_equity", 0.0)}
+
+    def get_equity_history(self, account_id: str, limit: int = 365) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 2000))
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM sim_equity_snapshots WHERE account_id = ? ORDER BY snap_date DESC LIMIT ?",
+                (account_id, safe_limit),
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
@@ -113,6 +163,32 @@ class PaperBrokerSimulator:
                     notes TEXT NOT NULL DEFAULT ''
                 )
                 """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sim_equity_snapshots (
+                    account_id TEXT NOT NULL,
+                    snap_date TEXT NOT NULL,
+                    recorded_at_utc TEXT NOT NULL,
+                    cash_balance REAL NOT NULL,
+                    market_value REAL NOT NULL,
+                    total_equity REAL NOT NULL,
+                    unrealized_pnl REAL NOT NULL,
+                    realized_pnl REAL NOT NULL,
+                    total_fees_paid REAL NOT NULL,
+                    net_return_pct REAL NOT NULL,
+                    PRIMARY KEY (account_id, snap_date)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_orders_acct_bar ON sim_orders (account_id, bar_date DESC)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_orders_ticker_bar ON sim_orders (ticker, bar_date DESC)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_equity_acct_date ON sim_equity_snapshots (account_id, snap_date DESC)"
             )
 
     def ensure_account(

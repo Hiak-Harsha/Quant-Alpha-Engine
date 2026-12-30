@@ -38,7 +38,9 @@ class PointInTimeStore:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(str(self.db_path))
+        from quant_alpha.db import connect_sqlite
+
+        return connect_sqlite(self.db_path)
 
     def _init_schema(self) -> None:
         with self._connect() as conn:

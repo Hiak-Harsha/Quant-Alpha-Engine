@@ -128,6 +128,7 @@ class _RuntimeState:
         self.predictions_lab_cache: Dict[str, Dict[str, Any]] = {}
         self.asset_horizons_cache: Dict[str, Dict[str, Any]] = {}
         self.refreshing_scans: set[str] = set()
+        self.settings = EngineSettings()
 
     def hot_reload_horizon(self, horizon: str) -> None:
         self.bundles.pop(horizon, None)
@@ -360,11 +361,17 @@ def create_app() -> FastAPI:
                 snap_file.unlink()
 
         ttl = 0.25 if horizon == "intraday" else 1.0
+        snap_file = DATA_CACHE_DIR / "snapshots" / f"{horizon}__{universe}.joblib"
         snap = None if refresh else load_scan_snapshot(horizon, universe, ttl_hours=ttl)
+        is_stale = False
+        refreshing = False
         if snap is None and not refresh:
-            stale_snap = load_scan_snapshot(horizon, universe, ttl_hours=9999.0)
+            # Never serve snapshots older than 24h silently; force a fresh scan instead.
+            stale_snap = load_scan_snapshot(horizon, universe, ttl_hours=24.0)
             if stale_snap is not None:
                 snap = stale_snap
+                is_stale = True
+                refreshing = True
                 swr_key = f"{horizon}:{universe}"
                 if swr_key not in state.refreshing_scans:
                     import threading
@@ -385,8 +392,10 @@ def create_app() -> FastAPI:
                                 scored_news=s_news,
                                 bundle=bundle,
                             )
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            import logging
+
+                            logging.getLogger(__name__).warning("Background scan refresh failed for %s: %s", k_name, exc)
                         finally:
                             state.refreshing_scans.discard(k_name)
 
@@ -446,12 +455,27 @@ def create_app() -> FastAPI:
         metals_df = build_metals_spotlight_df(scan_df)
         gate_info = summarize_gate_status(horizon_tr)
 
+        snapshot_age_hours = (
+            round((time.time() - snap_file.stat().st_mtime) / 3600.0, 2)
+            if snap_file.exists()
+            else 0.0
+        )
+        latest_as_of = (
+            str(scan_df["as_of"].max())
+            if (scan_df is not None and not scan_df.empty and "as_of" in scan_df.columns)
+            else None
+        )
+
         return _clean_value(
             {
                 "horizon": horizon,
                 "universe": universe,
                 "market_session": _nse_market_status(),
                 "gate_info": gate_info,
+                "snapshot_age_hours": snapshot_age_hours,
+                "is_stale": is_stale,
+                "refreshing": refreshing,
+                "latest_as_of": latest_as_of,
                 "pulse": pulse,
                 "gainers": _df_records(gainers_df),
                 "decliners": _df_records(decliners_df),
@@ -507,13 +531,15 @@ def create_app() -> FastAPI:
             for d in report.top_drivers
         ]
 
-        hist = t_df.tail(90).copy()
+        hist = t_df.tail(180).copy()
         history = [
             {
-                "date": str(idx)[:10] if hcfg.interval in {"1d", "1wk", "1mo"} else str(idx)[:16],
-                "close": round(float(row["Close"]), 4),
+                "date": str(idx)[:10] if hcfg.interval in {"1d", "1wk", "1mo"} else str(idx)[:19].replace(" ", "T"),
+                "open": round(float(row["Open"]), 4),
                 "high": round(float(row["High"]), 4),
                 "low": round(float(row["Low"]), 4),
+                "close": round(float(row["Close"]), 4),
+                "volume": float(row["Volume"]) if pd.notna(row.get("Volume")) else 0.0,
             }
             for idx, row in hist.iterrows()
         ]
@@ -526,6 +552,54 @@ def create_app() -> FastAPI:
                 "scenario": scenario,
                 "drivers": drivers,
                 "history": history,
+            }
+        )
+
+    @api.get("/api/v1/market/history/{ticker}")
+    def get_market_history(
+        ticker: str,
+        range_key: str = Query("6mo", alias="range"),
+        interval: str = Query("1d"),
+    ) -> Dict[str, Any]:
+        """Return full OHLCV history with change % for interactive candlestick inspection."""
+        allowed_ranges = {"1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "max"}
+        allowed_intervals = {"5m", "15m", "30m", "1h", "1d", "1wk"}
+        r_key = range_key.lower() if range_key.lower() in allowed_ranges else "6mo"
+        iv = interval.lower() if interval.lower() in allowed_intervals else "1d"
+        t_clean = ticker.strip().upper()
+        df = fetch_ohlcv(t_clean, period=r_key, interval=iv)
+        if df is None or df.empty:
+            raise HTTPException(status_code=404, detail=f"No OHLCV history for '{t_clean}' ({r_key}, {iv}).")
+
+        is_daily_or_higher = iv in {"1d", "1wk", "1mo"}
+        bars = []
+        prev_close: Optional[float] = None
+        for idx, row in df.iterrows():
+            o = float(row["Open"])
+            h = float(row["High"])
+            low_v = float(row["Low"])
+            c = float(row["Close"])
+            v = float(row["Volume"]) if pd.notna(row.get("Volume")) else 0.0
+            chg_pct = ((c / prev_close) - 1.0) * 100.0 if prev_close and prev_close > 0 else 0.0
+            prev_close = c
+            bars.append(
+                {
+                    "date": str(idx)[:10] if is_daily_or_higher else str(idx)[:19].replace(" ", "T"),
+                    "open": round(o, 4),
+                    "high": round(h, 4),
+                    "low": round(low_v, 4),
+                    "close": round(c, 4),
+                    "volume": v,
+                    "chg_pct": round(chg_pct, 3),
+                }
+            )
+        return _clean_value(
+            {
+                "ticker": t_clean,
+                "range": r_key,
+                "interval": iv,
+                "is_intraday": not is_daily_or_higher,
+                "bars": bars,
             }
         )
 
@@ -988,6 +1062,61 @@ def create_app() -> FastAPI:
         macro_df = load_all_macro_series(use_cache=True, settings=state.settings)
         dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
         return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
+
+    @api.get("/api/v1/data/esg/status")
+    def api_esg_status() -> Dict[str, Any]:
+        from quant_alpha.data.esg_feed import ESGStore
+
+        return _clean_value(ESGStore().status())
+
+    @api.get("/api/v1/predictions/archive")
+    def api_predictions_archive(
+        as_of_date: Optional[str] = Query(default=None),
+        horizon: Optional[str] = Query(default=None),
+        ticker: Optional[str] = Query(default=None),
+        limit: int = Query(default=200, ge=1, le=1000),
+    ) -> Dict[str, Any]:
+        ledger = PaperLedger()
+        rows = ledger.get_prediction_archive(
+            as_of_date=as_of_date,
+            horizon_name=horizon,
+            ticker=ticker,
+            limit=limit,
+        )
+        matured = [r for r in rows if r.get("status") == "EVALUATED"]
+        hit_rate = (
+            round(100.0 * sum(1 for r in matured if r.get("direction_correct") == 1) / len(matured), 2)
+            if matured
+            else None
+        )
+        return _clean_value(
+            {
+                "count": len(rows),
+                "matured_count": len(matured),
+                "hit_rate_pct": hit_rate,
+                "predictions": rows,
+            }
+        )
+
+    @api.post("/api/v1/predictions/archive/{pred_id}/note")
+    def api_predictions_archive_note(
+        pred_id: int,
+        review_note: Optional[str] = Query(default=None),
+        error_tag: Optional[str] = Query(default=None),
+    ) -> Dict[str, Any]:
+        ledger = PaperLedger()
+        updated = ledger.update_prediction_review(pred_id=pred_id, review_note=review_note, error_tag=error_tag)
+        if not updated:
+            raise HTTPException(status_code=404, detail=f"Prediction id {pred_id} not found.")
+        return {"ok": True, "id": pred_id, "review_note": review_note, "error_tag": error_tag}
+
+    @api.get("/api/v1/paper/equity-history")
+    def api_paper_equity_history(
+        account_id: str = Query(default="india_inr_desk"),
+        limit: int = Query(default=365, ge=1, le=2000),
+    ) -> Dict[str, Any]:
+        sim = PaperBrokerSimulator()
+        return _clean_value({"account_id": account_id, "snapshots": sim.get_equity_history(account_id, limit=limit)})
 
     @api.get("/api/v1/alerts/status")
     def api_alerts_status(limit: int = Query(default=25, ge=1, le=100)) -> Dict[str, Any]:

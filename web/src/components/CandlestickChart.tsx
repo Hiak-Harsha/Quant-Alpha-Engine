@@ -1,93 +1,239 @@
-import { useEffect, useRef } from "react";
-import { CandlestickSeries, ColorType, HistogramSeries, createChart, type Time } from "lightweight-charts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CandlestickSeries,
+  ColorType,
+  HistogramSeries,
+  LineSeries,
+  createChart,
+  type Time,
+  type UTCTimestamp,
+} from "lightweight-charts";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { getChartPalette, useIsDarkTheme } from "../theme";
 
-interface BarPoint {
+export interface BarPoint {
   date: string;
   open?: number;
   high?: number;
   low?: number;
   close: number;
   volume?: number;
+  chg_pct?: number;
 }
 
 interface Props {
+  ticker?: string;
   data: BarPoint[];
   stopLoss?: number;
   takeProfit?: number;
+  height?: number;
 }
 
-export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
+interface TimeframeOption {
+  label: string;
+  range: string;
+  interval: string;
+  intraday: boolean;
+}
+
+const TIMEFRAMES: TimeframeOption[] = [
+  { label: "1D", range: "1d", interval: "5m", intraday: true },
+  { label: "5D", range: "5d", interval: "15m", intraday: true },
+  { label: "1M", range: "1mo", interval: "1h", intraday: true },
+  { label: "3M", range: "3mo", interval: "1d", intraday: false },
+  { label: "6M", range: "6mo", interval: "1d", intraday: false },
+  { label: "1Y", range: "1y", interval: "1d", intraday: false },
+  { label: "5Y", range: "5y", interval: "1wk", intraday: false },
+  { label: "MAX", range: "max", interval: "1wk", intraday: false },
+];
+
+type OverlayKey = "sma20" | "sma50" | "ema12" | "vwap";
+
+function toChartTime(dateStr: string, intraday: boolean): Time | null {
+  const s = String(dateStr).trim();
+  if (!intraday && /^\d{4}-\d{2}-\d{2}/.test(s)) {
+    return s.slice(0, 10) as Time;
+  }
+  const normalized = s.includes("T") ? s : s.replace(" ", "T");
+  const iso = /[Z+-]\d{2}:?\d{2}$/.test(normalized) ? normalized : `${normalized}Z`;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return Math.floor(ms / 1000) as UTCTimestamp;
+}
+
+function calcSMA(bars: BarPoint[], period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(bars.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < bars.length; i++) {
+    sum += bars[i].close;
+    if (i >= period) sum -= bars[i - period].close;
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
+
+function calcEMA(bars: BarPoint[], period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(bars.length).fill(null);
+  const k = 2 / (period + 1);
+  let ema = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const c = bars[i].close;
+    if (i === 0) {
+      ema = c;
+    } else {
+      ema = c * k + ema * (1 - k);
+    }
+    if (i >= period - 1) out[i] = ema;
+  }
+  return out;
+}
+
+function calcVWAP(bars: BarPoint[]): Array<number | null> {
+  const out: Array<number | null> = new Array(bars.length).fill(null);
+  let cumPV = 0;
+  let cumV = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    const h = b.high ?? b.close;
+    const l = b.low ?? b.close;
+    const tp = (h + l + b.close) / 3;
+    const v = b.volume ?? 0;
+    if (v > 0) {
+      cumPV += tp * v;
+      cumV += v;
+    }
+    out[i] = cumV > 0 ? cumPV / cumV : null;
+  }
+  return out;
+}
+
+function fmtVol(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "—";
+  if (v >= 1e7) return `${(v / 1e7).toFixed(2)}Cr`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return String(Math.round(v));
+}
+
+function ChartSurface({
+  bars,
+  intraday,
+  stopLoss,
+  takeProfit,
+  height,
+  overlays,
+  onHoverBar,
+}: {
+  bars: BarPoint[];
+  intraday: boolean;
+  stopLoss?: number;
+  takeProfit?: number;
+  height: number;
+  overlays: Record<OverlayKey, boolean>;
+  onHoverBar: (b: BarPoint | null) => void;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isDark = useIsDarkTheme();
 
+  const prepared = useMemo(() => {
+    const seen = new Set<string>();
+    const aligned: BarPoint[] = [];
+    const times: Time[] = [];
+    for (const d of bars) {
+      const t = toChartTime(d.date, intraday);
+      if (t === null) continue;
+      const key = String(t);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      aligned.push(d);
+      times.push(t);
+    }
+    return { aligned, times };
+  }, [bars, intraday]);
+
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || data.length === 0) return;
+    if (!el || prepared.aligned.length === 0) return;
 
     const pal = getChartPalette(isDark);
-    const gridColor = pal.grid;
-    const axisBorder = pal.axis;
-    const textColor = pal.tick;
-    const upHex = pal.green;
-    const dnHex = pal.red;
-
     const chart = createChart(el, {
       width: el.clientWidth,
-      height: 290,
+      height,
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
-        textColor,
+        textColor: pal.tick,
         fontFamily: "'JetBrains Mono', monospace",
       },
       grid: {
-        vertLines: { color: gridColor },
-        horzLines: { color: gridColor },
+        vertLines: { color: pal.grid },
+        horzLines: { color: pal.grid },
       },
-      rightPriceScale: { borderColor: axisBorder },
-      timeScale: { borderColor: axisBorder, timeVisible: true },
+      crosshair: { mode: 1 },
+      rightPriceScale: { borderColor: pal.axis },
+      timeScale: { borderColor: pal.axis, timeVisible: intraday, secondsVisible: false },
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: upHex,
-      downColor: dnHex,
+      upColor: pal.green,
+      downColor: pal.red,
       borderVisible: false,
-      wickUpColor: upHex,
-      wickDownColor: dnHex,
+      wickUpColor: pal.green,
+      wickDownColor: pal.red,
     });
 
     const volSeries = chart.addSeries(HistogramSeries, {
       priceFormat: { type: "volume" },
       priceScaleId: "",
     });
-    volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
-    const seen = new Set<string>();
-    const candles: Array<{ time: Time; open: number; high: number; low: number; close: number }> = [];
-    const vols: Array<{ time: Time; value: number; color: string }> = [];
-
-    for (const d of data) {
-      const tKey = String(d.date).slice(0, 10);
-      if (seen.has(tKey)) continue;
-      seen.add(tKey);
+    const byTime = new Map<string, BarPoint>();
+    const candles = prepared.aligned.map((d, i) => {
+      const t = prepared.times[i];
       const o = d.open ?? d.close;
       const h = d.high ?? Math.max(o, d.close);
       const l = d.low ?? Math.min(o, d.close);
-      candles.push({ time: tKey as Time, open: o, high: h, low: l, close: d.close });
-      vols.push({
-        time: tKey as Time,
+      byTime.set(String(t), d);
+      return { time: t, open: o, high: h, low: l, close: d.close };
+    });
+
+    const vols = prepared.aligned.map((d, i) => {
+      const o = d.open ?? d.close;
+      return {
+        time: prepared.times[i],
         value: d.volume ?? 0,
         color: d.close >= o ? pal.greenSoft : pal.redSoft,
-      });
-    }
+      };
+    });
 
     candleSeries.setData(candles);
     volSeries.setData(vols);
 
+    const addOverlay = (values: Array<number | null>, color: string, lineStyle = 0) => {
+      const pts = values
+        .map((v, i) => (v !== null && Number.isFinite(v) ? { time: prepared.times[i], value: v } : null))
+        .filter((x): x is { time: Time; value: number } => x !== null);
+      if (pts.length > 1) {
+        const s = chart.addSeries(LineSeries, {
+          color,
+          lineWidth: 1,
+          lineStyle,
+          priceLineVisible: false,
+          lastValueVisible: false,
+        });
+        s.setData(pts);
+      }
+    };
+
+    if (overlays.sma20) addOverlay(calcSMA(prepared.aligned, 20), "#3b82f6");
+    if (overlays.sma50) addOverlay(calcSMA(prepared.aligned, 50), "#f59e0b");
+    if (overlays.ema12) addOverlay(calcEMA(prepared.aligned, 12), "#8b5cf6");
+    if (overlays.vwap) addOverlay(calcVWAP(prepared.aligned), "#06b6d4", 2);
+
     if (takeProfit && takeProfit > 0) {
       candleSeries.createPriceLine({
         price: takeProfit,
-        color: upHex,
+        color: pal.green,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -97,13 +243,22 @@ export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
     if (stopLoss && stopLoss > 0) {
       candleSeries.createPriceLine({
         price: stopLoss,
-        color: dnHex,
+        color: pal.red,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
         title: "ATR Stop",
       });
     }
+
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time) {
+        onHoverBar(null);
+        return;
+      }
+      const hit = byTime.get(String(param.time));
+      onHoverBar(hit ?? null);
+    });
 
     chart.timeScale().fitContent();
 
@@ -118,7 +273,258 @@ export function CandlestickChart({ data, stopLoss, takeProfit }: Props) {
       ro.disconnect();
       chart.remove();
     };
-  }, [data, stopLoss, takeProfit, isDark]);
+  }, [prepared, stopLoss, takeProfit, isDark, height, intraday, overlays, onHoverBar]);
 
-  return <div ref={containerRef} style={{ width: "100%", height: "290px" }} />;
+  return <div ref={containerRef} style={{ width: "100%", height: `${height}px` }} />;
+}
+
+export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 310 }: Props) {
+  const [selectedTf, setSelectedTf] = useState<string>("DEFAULT");
+  const [fetchedBars, setFetchedBars] = useState<BarPoint[] | null>(null);
+  const [fetchedIntraday, setFetchedIntraday] = useState(false);
+  const [loadingTf, setLoadingTf] = useState(false);
+  const [tfError, setTfError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [hovered, setHovered] = useState<BarPoint | null>(null);
+  const [overlays, setOverlays] = useState<Record<OverlayKey, boolean>>({
+    sma20: true,
+    sma50: false,
+    ema12: false,
+    vwap: false,
+  });
+
+  useEffect(() => {
+    setSelectedTf("DEFAULT");
+    setFetchedBars(null);
+    setFetchedIntraday(false);
+    setTfError(null);
+    setHovered(null);
+  }, [ticker]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded]);
+
+  const activeBars = fetchedBars ?? data;
+  const activeBar = hovered ?? (activeBars.length > 0 ? activeBars[activeBars.length - 1] : null);
+  const activeChangePct = useMemo(() => {
+    if (!activeBar) return 0;
+    if (typeof activeBar.chg_pct === "number") return activeBar.chg_pct;
+    const o = activeBar.open ?? activeBar.close;
+    return o > 0 ? ((activeBar.close - o) / o) * 100 : 0;
+  }, [activeBar]);
+
+  const handleSelectTf = async (tf: TimeframeOption) => {
+    if (!ticker) return;
+    setSelectedTf(tf.label);
+    setLoadingTf(true);
+    setTfError(null);
+    try {
+      const res = await fetch(
+        `/api/v1/market/history/${encodeURIComponent(ticker)}?range=${encodeURIComponent(tf.range)}&interval=${encodeURIComponent(tf.interval)}`
+      );
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const json = await res.json();
+      setFetchedBars(Array.isArray(json.bars) ? json.bars : []);
+      setFetchedIntraday(Boolean(json.is_intraday));
+    } catch (err) {
+      setTfError(err instanceof Error ? err.message : "Failed to load timeframe");
+    } finally {
+      setLoadingTf(false);
+    }
+  };
+
+  const toggleOverlay = (key: OverlayKey) => {
+    setOverlays((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toolbar = (
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "0.45rem",
+        marginBottom: "0.45rem",
+        fontSize: "0.73rem",
+      }}
+    >
+      <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", alignItems: "center" }}>
+        {ticker &&
+          TIMEFRAMES.map((tf) => {
+            const active = selectedTf === tf.label;
+            return (
+              <button
+                key={tf.label}
+                type="button"
+                onClick={() => handleSelectTf(tf)}
+                style={{
+                  padding: "2px 7px",
+                  borderRadius: "4px",
+                  border: `1px solid ${active ? "var(--accent, #2563eb)" : "var(--border)"}`,
+                  background: active ? "var(--accent, #2563eb)" : "var(--surface)",
+                  color: active ? "#fff" : "var(--text)",
+                  cursor: "pointer",
+                  fontSize: "0.71rem",
+                  fontWeight: active ? 600 : 500,
+                }}
+              >
+                {tf.label}
+              </button>
+            );
+          })}
+        {loadingTf && <span className="muted">Loading…</span>}
+        {tfError && <span style={{ color: "var(--red, #ef4444)" }}>{tfError}</span>}
+      </div>
+
+      <div style={{ display: "flex", gap: "0.25rem", alignItems: "center", flexWrap: "wrap" }}>
+        {(
+          [
+            ["sma20", "SMA20"],
+            ["sma50", "SMA50"],
+            ["ema12", "EMA12"],
+            ["vwap", "VWAP"],
+          ] as Array<[OverlayKey, string]>
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => toggleOverlay(key)}
+            style={{
+              padding: "2px 6px",
+              borderRadius: "4px",
+              border: "1px solid var(--border)",
+              background: overlays[key] ? "rgba(59,130,246,0.16)" : "transparent",
+              color: overlays[key] ? "var(--text-strong)" : "var(--text-muted, var(--text))",
+              cursor: "pointer",
+              fontSize: "0.69rem",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          title={expanded ? "Collapse chart (Esc)" : "Expand chart"}
+          onClick={() => setExpanded((v) => !v)}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "3px 6px",
+            borderRadius: "4px",
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            color: "var(--text-strong)",
+            cursor: "pointer",
+          }}
+        >
+          {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+        </button>
+      </div>
+    </div>
+  );
+
+  const hud = activeBar && (
+    <div
+      className="num"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "0.7rem",
+        fontSize: "0.72rem",
+        marginBottom: "0.35rem",
+        fontFamily: "'JetBrains Mono', monospace",
+        color: "var(--text)",
+      }}
+    >
+      <strong style={{ color: "var(--text-strong)" }}>{activeBar.date.replace("T", " ")}</strong>
+      <span>O: {(activeBar.open ?? activeBar.close).toFixed(2)}</span>
+      <span>H: {(activeBar.high ?? activeBar.close).toFixed(2)}</span>
+      <span>L: {(activeBar.low ?? activeBar.close).toFixed(2)}</span>
+      <span>C: {activeBar.close.toFixed(2)}</span>
+      <span className={activeChangePct >= 0 ? "up" : "dn"}>
+        Δ: {activeChangePct >= 0 ? "+" : ""}
+        {activeChangePct.toFixed(2)}%
+      </span>
+      <span>Vol: {fmtVol(activeBar.volume ?? 0)}</span>
+    </div>
+  );
+
+  if (expanded) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 9999,
+          background: "rgba(0,0,0,0.68)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "1.25rem",
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setExpanded(false);
+        }}
+      >
+        <div
+          className="panel"
+          style={{
+            width: "min(96vw, 1500px)",
+            height: "min(90vh, 860px)",
+            display: "flex",
+            flexDirection: "column",
+            padding: "1rem 1.2rem",
+            background: "var(--card-bg, var(--surface))",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem" }}>
+            <h3 className="panel-title" style={{ margin: 0 }}>
+              {ticker ?? "Stock"} — Expanded Candlestick Inspector
+            </h3>
+          </div>
+          {toolbar}
+          {hud}
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <ChartSurface
+              bars={activeBars}
+              intraday={fetchedIntraday}
+              stopLoss={stopLoss}
+              takeProfit={takeProfit}
+              height={Math.max(460, window.innerHeight * 0.66)}
+              overlays={overlays}
+              onHoverBar={setHovered}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {toolbar}
+      {hud}
+      <ChartSurface
+        bars={activeBars}
+        intraday={fetchedIntraday}
+        stopLoss={stopLoss}
+        takeProfit={takeProfit}
+        height={height}
+        overlays={overlays}
+        onHoverBar={setHovered}
+      />
+    </div>
+  );
 }

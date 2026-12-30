@@ -43,8 +43,13 @@ def build_asset_feature_frame(
     ohlcv_map: Dict[str, pd.DataFrame],
     macro_df: Optional[pd.DataFrame],
     horizon_cfg: HorizonConfig,
+    news_history_df: Optional[pd.DataFrame] = None,
+    esg_df: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """Build complete feature and target DataFrame for a single asset."""
+    """Build complete multimodal feature and target DataFrame for a single asset."""
+    from quant_alpha.data.esg_feed import build_causal_esg_features
+    from quant_alpha.data.historical_news_feed import build_causal_news_features
+
     clean_df = sanitize_unadjusted_splits(ohlcv_df)
     is_intraday = horizon_cfg.interval not in {"1d", "1wk", "1mo"}
     tech = compute_technical_features(clean_df, is_intraday=is_intraday)
@@ -60,7 +65,13 @@ def build_asset_feature_frame(
     inst = compute_india_institutional_features(clean_df, ohlcv_map=ohlcv_map, macro_df=macro_df)
     shocks = compute_geopolitical_shock_features(clean_df, ohlcv_map=ohlcv_map)
 
-    combined = pd.concat([tech, vol, cross, inst, shocks], axis=1)
+    parts = [tech, vol, cross, inst, shocks]
+    if news_history_df is not None:
+        parts.append(build_causal_news_features(ticker, clean_df.index, news_history_df, lag_bars=1))
+    if esg_df is not None:
+        parts.append(build_causal_esg_features(ticker, clean_df.index, esg_df, publication_lag_days=1))
+
+    combined = pd.concat(parts, axis=1)
     combined = combined.loc[:, ~combined.columns.duplicated()]
 
     close = clean_df["Close"].astype(float)
@@ -88,8 +99,10 @@ def build_universe_dataset(
     ohlcv_map: Dict[str, pd.DataFrame],
     macro_df: Optional[pd.DataFrame],
     horizon_cfg: HorizonConfig,
+    news_history_df: Optional[pd.DataFrame] = None,
+    esg_df: Optional[pd.DataFrame] = None,
 ) -> PreparedDataset:
-    """Build unified cross-asset panel dataset sorted strictly by timestamp for purged CV."""
+    """Build unified cross-asset multimodal panel sorted strictly by timestamp for purged CV."""
     frames: List[pd.DataFrame] = []
     latest_rows: List[pd.DataFrame] = []
 
@@ -105,6 +118,8 @@ def build_universe_dataset(
             ohlcv_map=ohlcv_map,
             macro_df=macro_df,
             horizon_cfg=horizon_cfg,
+            news_history_df=news_history_df,
+            esg_df=esg_df,
         )
         asset_frame["asset_id"] = float(ticker_to_id[ticker])
         idx_name = asset_frame.index.name or "index"
