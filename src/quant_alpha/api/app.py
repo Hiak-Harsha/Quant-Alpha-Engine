@@ -126,6 +126,7 @@ class _RuntimeState:
         self.backtest_cache: Dict[str, Dict[str, Any]] = {}
         self.factors_cache: Dict[str, Dict[str, Any]] = {}
         self.predictions_lab_cache: Dict[str, Dict[str, Any]] = {}
+        self.tearsheet_cache: Dict[str, Dict[str, Any]] = {}
         self.asset_horizons_cache: Dict[str, Dict[str, Any]] = {}
         self.refreshing_scans: set[str] = set()
         self.settings = EngineSettings()
@@ -135,6 +136,7 @@ class _RuntimeState:
         self.backtest_cache.pop(horizon, None)
         self.factors_cache.pop(horizon, None)
         self.predictions_lab_cache.pop(horizon, None)
+        self.tearsheet_cache.pop(horizon, None)
         self.asset_horizons_cache.clear()
         self.asset_reports.clear()
 
@@ -1069,7 +1071,9 @@ def create_app() -> FastAPI:
 
         if horizon not in HORIZON_CONFIGS:
             raise HTTPException(status_code=404, detail=f"Unknown horizon '{horizon}'.")
-        return _clean_value(build_horizon_tearsheet(horizon=horizon))
+        if horizon not in state.tearsheet_cache:
+            state.tearsheet_cache[horizon] = _clean_value(build_horizon_tearsheet(horizon=horizon))
+        return state.tearsheet_cache[horizon]
 
     @api.get("/api/v1/fundamentals/{ticker}")
     def api_fundamentals(
@@ -1534,7 +1538,10 @@ def create_app() -> FastAPI:
             target = (WEB_DIST_DIR / full_path).resolve()
             if full_path and target.is_file() and str(target).startswith(str(WEB_DIST_DIR.resolve())):
                 return FileResponse(target)
-            return FileResponse(WEB_DIST_DIR / "index.html")
+            return FileResponse(
+                WEB_DIST_DIR / "index.html",
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+            )
 
     return api
 
