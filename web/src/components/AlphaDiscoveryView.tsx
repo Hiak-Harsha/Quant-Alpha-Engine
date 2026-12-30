@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
+import { getChartPalette, useIsDarkTheme } from "../theme";
 
 interface Props {
   horizon: string;
@@ -32,6 +33,8 @@ type DiscoveredRow = {
 };
 
 export function AlphaDiscoveryView({ horizon }: Props) {
+  const isDark = useIsDarkTheme();
+  const pal = getChartPalette(isDark);
   const [factors, setFactors] = useState<FactorRow[]>([]);
   const [shapTop, setShapTop] = useState<Array<{ feature: string; mean_abs_shap: number }>>([]);
   const [discovered, setDiscovered] = useState<DiscoveredRow[]>([]);
@@ -193,14 +196,26 @@ export function AlphaDiscoveryView({ horizon }: Props) {
           <p className="muted">Mean |SHAP| impact of the top 12 features inside the active LightGBM model (attribution, not causality).</p>
           <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={shapChartData} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
-                <XAxis type="number" tick={{ fill: "var(--muted)", fontSize: 11 }} />
-                <YAxis type="category" dataKey="feature" width={160} tick={{ fill: "var(--text)", fontSize: 11 }} />
-                <Tooltip formatter={(val: number) => [val.toFixed(5), "Mean |SHAP|"]} />
-                <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+              <BarChart data={shapChartData} layout="vertical" margin={{ top: 4, right: 52, left: 10, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} horizontal={false} />
+                <XAxis type="number" tick={{ fill: pal.tick, fontSize: 10 }} tickFormatter={(v: number) => v.toFixed(3)} />
+                <YAxis type="category" dataKey="feature" width={165} tick={{ fill: pal.tickStrong, fontSize: 10.5 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                  itemStyle={{ color: pal.tooltipText }}
+                  labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                  formatter={(val: number) => [Number(val).toFixed(5), "Mean |SHAP|"]}
+                  cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={20}>
+                  <LabelList
+                    dataKey="value"
+                    position="right"
+                    formatter={(v: number) => Number(v).toFixed(4)}
+                    style={{ fill: pal.tickStrong, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}
+                  />
                   {shapChartData.map((_, idx) => (
-                    <Cell key={idx} fill={idx < 3 ? "var(--accent)" : "var(--green)"} fillOpacity={0.88 - idx * 0.04} />
+                    <Cell key={idx} fill={idx < 3 ? pal.accent : pal.green} fillOpacity={0.92 - idx * 0.035} />
                   ))}
                 </Bar>
               </BarChart>

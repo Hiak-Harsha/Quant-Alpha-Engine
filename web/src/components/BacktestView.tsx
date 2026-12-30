@@ -3,6 +3,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -198,17 +199,25 @@ export function BacktestView({ horizon }: Props) {
           </div>
           <div style={{ width: "100%", height: "340px" }}>
             <ResponsiveContainer>
-              <BarChart data={[...data.global_shap].reverse()} layout="vertical" margin={{ top: 8, right: 18, left: 10, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
-                <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
+              <BarChart data={[...data.global_shap].reverse()} layout="vertical" margin={{ top: 8, right: 52, left: 10, bottom: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} horizontal={false} />
+                <XAxis type="number" tick={{ fill: pal.tick, fontSize: 10 }} tickFormatter={(v: number) => v.toFixed(3)} />
                 <YAxis type="category" dataKey="label" width={185} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
                 <Tooltip
                   contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
                   itemStyle={{ color: pal.tooltipText }}
                   labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                  formatter={(val: number) => [Number(val).toFixed(5), "Mean |SHAP|"]}
                   cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
                 />
-                <Bar dataKey="mean_abs_shap" fill={pal.accent} name="Mean |SHAP|" />
+                <Bar dataKey="mean_abs_shap" fill={pal.accent} name="Mean |SHAP|" radius={[0, 4, 4, 0]} maxBarSize={18}>
+                  <LabelList
+                    dataKey="mean_abs_shap"
+                    position="right"
+                    formatter={(v: number) => Number(v).toFixed(4)}
+                    style={{ fill: pal.tickStrong, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>

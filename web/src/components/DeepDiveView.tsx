@@ -5,6 +5,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -681,17 +682,27 @@ export function DeepDiveView({
                           .replace("ExtraTrees Ensemble", "ExtraTrees")
                       }
                     />
-                    <YAxis tick={{ fill: pal.tick, fontSize: 11 }} />
+                    <YAxis
+                      tick={{ fill: pal.tick, fontSize: 11 }}
+                      tickFormatter={(v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`}
+                    />
                     <Tooltip
                       contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
                       itemStyle={{ color: pal.tooltipText }}
                       labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                      formatter={(val: number) => [`${Number(val) >= 0 ? "+" : ""}${Number(val).toFixed(2)}%`, "Expected Move"]}
                       cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
                     />
-                    <ReferenceLine y={0} stroke={pal.refLine} />
-                    <Bar dataKey="expected_ret_pct" name="Expected Move %">
+                    <ReferenceLine y={0} stroke={pal.refLine} strokeWidth={1.5} />
+                    <Bar dataKey="expected_ret_pct" name="Expected Move %" radius={[4, 4, 0, 0]} maxBarSize={46}>
+                      <LabelList
+                        dataKey="expected_ret_pct"
+                        position="top"
+                        formatter={(v: number) => `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(2)}%`}
+                        style={{ fill: pal.tickStrong, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}
+                      />
                       {detail.report.model_breakdown.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.expected_ret_pct >= 0 ? pal.green : pal.red} />
+                        <Cell key={idx} fill={entry.expected_ret_pct >= 0 ? pal.green : pal.red} fillOpacity={0.9} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -738,20 +749,27 @@ export function DeepDiveView({
                 <>
                   <div style={{ width: "100%", height: "255px", marginBottom: "0.6rem" }}>
                     <ResponsiveContainer>
-                      <BarChart data={[...detail.drivers].reverse()} layout="vertical" margin={{ top: 8, right: 18, left: 8, bottom: 8 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
-                        <XAxis type="number" tick={{ fill: pal.tick, fontSize: 11 }} />
+                      <BarChart data={[...detail.drivers].reverse()} layout="vertical" margin={{ top: 8, right: 48, left: 8, bottom: 8 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} horizontal={false} />
+                        <XAxis type="number" tick={{ fill: pal.tick, fontSize: 10 }} tickFormatter={(v: number) => v.toFixed(2)} />
                         <YAxis type="category" dataKey="label" width={180} tick={{ fill: pal.tickStrong, fontSize: 10 }} />
                         <Tooltip
-                      contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
-                      itemStyle={{ color: pal.tooltipText }}
-                      labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
-                      cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
-                    />
-                        <ReferenceLine x={0} stroke={pal.refLine} />
-                        <Bar dataKey="shap_impact" name="SHAP Impact">
+                          contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                          itemStyle={{ color: pal.tooltipText }}
+                          labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                          formatter={(val: number) => [`${Number(val) >= 0 ? "+" : ""}${Number(val).toFixed(4)}`, "SHAP Impact"]}
+                          cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                        />
+                        <ReferenceLine x={0} stroke={pal.refLine} strokeWidth={1.5} />
+                        <Bar dataKey="shap_impact" name="SHAP Impact" radius={[0, 4, 4, 0]} maxBarSize={20}>
+                          <LabelList
+                            dataKey="shap_impact"
+                            position="right"
+                            formatter={(v: number) => `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(3)}`}
+                            style={{ fill: pal.tickStrong, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}
+                          />
                           {[...detail.drivers].reverse().map((d, idx) => (
-                            <Cell key={idx} fill={d.shap_impact >= 0 ? pal.green : pal.red} />
+                            <Cell key={idx} fill={d.shap_impact >= 0 ? pal.green : pal.red} fillOpacity={0.9} />
                           ))}
                         </Bar>
                       </BarChart>
