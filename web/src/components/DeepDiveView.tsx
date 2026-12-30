@@ -13,7 +13,7 @@ import {
 } from "recharts";
 import { api } from "../api";
 import { getChartPalette, useIsDarkTheme } from "../theme";
-import { CandlestickChart } from "./CandlestickChart";
+import { CandlestickChart, type ChartMarker } from "./CandlestickChart";
 import type { AssetDetailResponse } from "../types";
 
 interface Props {
@@ -143,6 +143,49 @@ export function DeepDiveView({
     edge_scorecard?: { edge_score: number; tier: string; highlights: string[] };
     available?: boolean;
   } | null>(null);
+
+  const [chartMarkers, setChartMarkers] = useState<ChartMarker[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetch(`/api/v1/predictions/archive?ticker=${encodeURIComponent(ticker)}&limit=30`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`/api/v1/news/history?ticker=${encodeURIComponent(ticker)}&limit=25`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([predRes, newsRes]) => {
+      if (cancelled) return;
+      const out: ChartMarker[] = [];
+      for (const p of predRes?.predictions ?? []) {
+        const up = Number(p.composite_expected_ret_pct ?? 0) >= 0;
+        out.push({
+          date: String(p.as_of_timestamp ?? "").slice(0, 10),
+          position: up ? "belowBar" : "aboveBar",
+          color: up ? "#22c55e" : "#ef4444",
+          shape: up ? "arrowUp" : "arrowDown",
+          text: `${up ? "B" : "S"} ${Number(p.composite_expected_ret_pct ?? 0).toFixed(1)}%`,
+        });
+      }
+      for (const n of newsRes?.events ?? newsRes?.rows ?? []) {
+        const dt = String(n.published_at ?? "").slice(0, 10);
+        const s = Number(n.sentiment ?? 0);
+        if (!dt || Math.abs(s) < 0.35) continue;
+        out.push({
+          date: dt,
+          position: "aboveBar",
+          color: s >= 0 ? "#3b82f6" : "#f59e0b",
+          shape: "circle",
+          text: s >= 0 ? "News+" : "News-",
+        });
+      }
+      setChartMarkers(out.slice(0, 40));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ticker, refreshNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -545,6 +588,7 @@ export function DeepDiveView({
                 data={detail.history}
                 stopLoss={detail.report.stop_loss_price}
                 takeProfit={detail.report.take_profit_price}
+                markers={chartMarkers}
               />
             </div>
 

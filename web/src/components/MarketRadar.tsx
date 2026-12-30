@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Search, TrendingDown, TrendingUp } from "lucide-react";
 import { api } from "../api";
+import { ScreenerPanel } from "./ScreenerPanel";
 import type { ScanResponse } from "../types";
 
 interface Props {
@@ -465,6 +466,8 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
           </table>
         </div>
       </div>
+
+      <ScreenerPanel onSelectTicker={onSelectTicker} />
     </div>
   );
 }

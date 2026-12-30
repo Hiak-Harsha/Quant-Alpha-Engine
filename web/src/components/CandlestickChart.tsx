@@ -5,6 +5,8 @@ import {
   HistogramSeries,
   LineSeries,
   createChart,
+  createSeriesMarkers,
+  type SeriesMarker,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -21,12 +23,21 @@ export interface BarPoint {
   chg_pct?: number;
 }
 
+export interface ChartMarker {
+  date: string;
+  position: "aboveBar" | "belowBar";
+  color: string;
+  shape: "arrowUp" | "arrowDown" | "circle";
+  text: string;
+}
+
 interface Props {
   ticker?: string;
   data: BarPoint[];
   stopLoss?: number;
   takeProfit?: number;
   height?: number;
+  markers?: ChartMarker[];
 }
 
 interface TimeframeOption {
@@ -160,6 +171,7 @@ function ChartSurface({
   takeProfit,
   height,
   overlays,
+  markers,
   onHoverBar,
 }: {
   bars: BarPoint[];
@@ -168,6 +180,7 @@ function ChartSurface({
   takeProfit?: number;
   height: number;
   overlays: Record<OverlayKey, boolean>;
+  markers?: ChartMarker[];
   onHoverBar: (b: BarPoint | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -315,6 +328,26 @@ function ChartSurface({
       });
     }
 
+    if (markers && markers.length > 0 && !intraday) {
+      const timeSet = new Set(prepared.times.map((t) => String(t)));
+      const mapped: SeriesMarker<Time>[] = [];
+      for (const m of markers) {
+        const key = String(m.date).slice(0, 10);
+        if (!timeSet.has(key)) continue;
+        mapped.push({
+          time: key as Time,
+          position: m.position,
+          color: m.color,
+          shape: m.shape,
+          text: m.text,
+        });
+      }
+      if (mapped.length > 0) {
+        mapped.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+        createSeriesMarkers(candleSeries, mapped);
+      }
+    }
+
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) {
         onHoverBar(null);
@@ -337,12 +370,12 @@ function ChartSurface({
       ro.disconnect();
       chart.remove();
     };
-  }, [prepared, stopLoss, takeProfit, isDark, height, intraday, overlays, onHoverBar]);
+  }, [prepared, stopLoss, takeProfit, isDark, height, intraday, overlays, markers, onHoverBar]);
 
   return <div ref={containerRef} style={{ width: "100%", height: `${height}px` }} />;
 }
 
-export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 310 }: Props) {
+export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 310, markers }: Props) {
   const [selectedTf, setSelectedTf] = useState<string>("DEFAULT");
   const [fetchedBars, setFetchedBars] = useState<BarPoint[] | null>(null);
   const [fetchedIntraday, setFetchedIntraday] = useState(false);
@@ -583,6 +616,7 @@ export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 
               takeProfit={takeProfit}
               height={Math.max(460, window.innerHeight * 0.66)}
               overlays={overlays}
+              markers={markers}
               onHoverBar={setHovered}
             />
           </div>
@@ -602,6 +636,7 @@ export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 
         takeProfit={takeProfit}
         height={height}
         overlays={overlays}
+        markers={markers}
         onHoverBar={setHovered}
       />
     </div>
