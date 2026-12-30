@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { FocusableTableCard } from "./FocusModal";
 
 type Paper = {
   id: string;
@@ -54,6 +55,7 @@ export function ResearchLibraryView() {
       {loading ? (
         <div className="skeleton" style={{ height: "120px" }} aria-busy="true" aria-label="Loading research library" />
       ) : (
+        <FocusableTableCard title="Quantitative Finance Research Library" subtitle={`${visible.length} papers matching ${statusFilter}`}>
         <div className="table-wrap">
           <table className="data-table" aria-label="Research Library Table">
             <thead>
@@ -94,6 +96,7 @@ export function ResearchLibraryView() {
             </tbody>
           </table>
         </div>
+        </FocusableTableCard>
       )}
     </div>
   );

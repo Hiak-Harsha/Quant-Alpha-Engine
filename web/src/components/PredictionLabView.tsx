@@ -202,6 +202,12 @@ export function PredictionLabView({ horizon, universe, selectedTicker }: Props) 
 
   return (
     <div className="stack">
+      <div className="panel" style={{ padding: "0.7rem 1rem" }}>
+        <strong>Prediction Lab</strong>{" "}
+        <span className="muted" style={{ fontSize: "0.82rem" }}>
+          — Validates whether the models actually rank &amp; calibrate out-of-sample (monotonic Q1–Q5 spread, rolling IC, tail risk, and frozen daily post-mortems) before trusting any live signal.
+        </span>
+      </div>
       <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
           {(
