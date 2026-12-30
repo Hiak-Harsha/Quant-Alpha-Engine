@@ -39,17 +39,17 @@ Institutional Light & Dark themes, `Cmd/Ctrl+K` command palette, `Cmd/Ctrl+B` co
 <!-- BENCHMARKS:START -->
 > **Auto-synced from `artifacts/*/leaderboard.parquet`** via `scripts/sync_readme_benchmarks.py` — PassGate cleared: **`0 / 36`** model-horizon runs.
 
-### 1. `intraday` (`39869` OOF / `11884` holdout rows, `209` features, default/untuned)
+### 1. `intraday` (`18953` OOF / `6162` holdout rows, `158` features, Optuna-tuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **ElasticNet / Logistic Baseline** | -0.0401 | 48.61% (47.30%) | +1.31% | +0.39% | 1.115 | +0.76% | 1.068 | 0.1798 | -0.18% | Marginal (Unproven Alpha) |
-| **XGBoost (Depth-wise GBDT)** | 0.0551 | 52.04% (47.30%) | +4.75% | +3.47% | 0.947 | +8.38% | 1.052 | 0.1987 | -3.56% | Marginal (Unproven Alpha) |
-| **Meta-Ensemble (Blended)** | 0.0425 | 51.98% (47.30%) | +4.68% | +3.55% | 0.810 | +9.31% | 0.994 | 0.1728 | -3.87% | No Edge vs Benchmark |
-| **ExtraTrees Ensemble** | -0.0139 | 49.84% (47.30%) | +2.54% | -0.47% | -0.155 | +0.09% | 0.015 | 0.0515 | -2.48% | No Edge vs Benchmark |
-| **Buy & Hold (Equal Weight)** | 0.0000 | 47.30% (47.30%) | +0.00% | -2.99% | -0.429 | +0.00% | 0.000 | 0.3780 | -8.96% | Benchmark (Not Rated) |
-| **LightGBM (Leaf-wise GBDT)** | 0.0545 | 52.25% (47.30%) | +4.95% | -2.69% | -0.612 | -2.90% | -0.326 | 0.0253 | -6.58% | No Edge vs Benchmark |
-| **Classical Multi-Signal Quant** | -0.0032 | 50.01% (47.30%) | +2.71% | -3.58% | -0.804 | -4.78% | -0.491 | 0.0155 | -8.20% | No Edge vs Benchmark |
-| **HistGBDT (Regularized Binned)** | 0.0221 | 50.95% (47.30%) | +3.65% | -7.86% | -1.820 | -13.01% | -1.427 | 0.0024 | -10.97% | No Edge vs Benchmark |
+| **ElasticNet / Logistic Baseline** | -0.0281 | 49.53% (47.02%) | +2.51% | +0.00% | 0.000 | +0.00% | 0.000 | 0.0000 | 0.00% | No Edge vs Benchmark |
+| **Classical Multi-Signal Quant** | 0.0234 | 51.91% (47.02%) | +4.89% | -0.03% | -0.008 | +0.26% | 0.108 | 0.0634 | -1.52% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | -0.0418 | 49.20% (47.02%) | +2.17% | -2.18% | -0.286 | -0.78% | -0.083 | 0.0412 | -8.77% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 47.02% (47.02%) | +0.00% | -8.48% | -0.462 | +0.00% | 0.000 | 0.3488 | -20.62% | Benchmark (Not Rated) |
+| **HistGBDT (Regularized Binned)** | -0.0085 | 50.54% (47.02%) | +3.52% | -6.92% | -0.966 | -7.24% | -0.770 | 0.0100 | -11.72% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | -0.0021 | 49.92% (47.02%) | +2.90% | -15.05% | -1.547 | -17.41% | -1.448 | 0.0024 | -19.40% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | 0.0148 | 51.23% (47.02%) | +4.21% | -12.02% | -1.791 | -15.13% | -1.881 | 0.0009 | -16.30% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | -0.0220 | 49.30% (47.02%) | +2.27% | -19.39% | -2.016 | -24.63% | -1.998 | 0.0006 | -24.25% | No Edge vs Benchmark |
 
 ### 2. `next_day` (`123110` OOF / `38384` holdout rows, `205` features, Optuna-tuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
@@ -75,17 +75,17 @@ Institutional Light & Dark themes, `Cmd/Ctrl+K` command palette, `Cmd/Ctrl+B` co
 | **XGBoost (Depth-wise GBDT)** | -0.0180 | 50.52% (55.69%) | -5.17% | +71.66% | 1.064 | -6.72% | -2.136 | 0.7875 | -18.34% | No Edge vs Benchmark |
 | **ExtraTrees Ensemble** | -0.0466 | 52.42% (55.69%) | -3.27% | +46.64% | 1.010 | -5.40% | -2.274 | 0.7531 | -11.74% | No Edge vs Benchmark |
 
-### 4. `longterm` (`63996` OOF / `20444` holdout rows, `205` features, default/untuned)
+### 4. `longterm` (`24944` OOF / `7670` holdout rows, `166` features, Optuna-tuned)
 | Strategy | Rank IC | Hit % (Base %) | Hit Edge % | Return % | Sharpe | Alpha %/yr | HAC t | DSR | Max DD % | Verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Buy & Hold (Equal Weight)** | 0.0000 | 58.75% (58.75%) | +0.00% | +334.93% | 1.388 | +0.00% | 0.000 | 0.9996 | -35.62% | Benchmark (Not Rated) |
-| **ElasticNet / Logistic Baseline** | -0.0816 | 58.75% (58.75%) | +0.00% | +276.68% | 1.355 | +0.02% | 0.015 | 0.9714 | -32.01% | No Edge vs Benchmark |
-| **ExtraTrees Ensemble** | -0.0039 | 57.44% (58.75%) | -1.30% | +252.43% | 1.198 | -2.59% | -1.654 | 0.9341 | -36.73% | No Edge vs Benchmark |
-| **Classical Multi-Signal Quant** | -0.0381 | 51.72% (58.75%) | -7.03% | +179.85% | 1.125 | -0.58% | -0.184 | 0.9088 | -32.69% | No Edge vs Benchmark |
-| **Meta-Ensemble (Blended)** | -0.0081 | 55.44% (58.75%) | -3.31% | +194.84% | 1.082 | -3.69% | -1.653 | 0.8905 | -36.72% | No Edge vs Benchmark |
-| **LightGBM (Leaf-wise GBDT)** | 0.0217 | 55.00% (58.75%) | -3.75% | +180.24% | 1.016 | -4.61% | -2.077 | 0.8595 | -37.11% | No Edge vs Benchmark |
-| **HistGBDT (Regularized Binned)** | 0.0337 | 54.66% (58.75%) | -4.09% | +174.85% | 1.002 | -4.72% | -1.934 | 0.8519 | -35.63% | No Edge vs Benchmark |
-| **XGBoost (Depth-wise GBDT)** | 0.0000 | 54.53% (58.75%) | -4.22% | +159.11% | 0.953 | -5.59% | -2.511 | 0.8212 | -36.17% | No Edge vs Benchmark |
+| **Buy & Hold (Equal Weight)** | 0.0000 | 62.57% (62.57%) | +0.00% | +453.59% | 1.450 | +0.00% | 0.000 | 0.9999 | -32.63% | Benchmark (Not Rated) |
+| **Classical Multi-Signal Quant** | -0.0358 | 55.42% (62.57%) | -7.15% | +97.90% | 0.773 | -4.61% | -1.277 | 0.7011 | -35.01% | No Edge vs Benchmark |
+| **ExtraTrees Ensemble** | -0.1368 | 53.78% (62.57%) | -8.79% | +94.61% | 0.750 | -5.62% | -1.792 | 0.6834 | -31.41% | No Edge vs Benchmark |
+| **HistGBDT (Regularized Binned)** | -0.1121 | 50.95% (62.57%) | -11.61% | +65.53% | 0.587 | -7.27% | -2.130 | 0.5194 | -32.15% | No Edge vs Benchmark |
+| **XGBoost (Depth-wise GBDT)** | -0.0772 | 47.67% (62.57%) | -14.90% | +54.68% | 0.577 | -3.85% | -0.906 | 0.5092 | -28.58% | No Edge vs Benchmark |
+| **LightGBM (Leaf-wise GBDT)** | -0.1021 | 51.64% (62.57%) | -10.93% | +49.40% | 0.501 | -7.90% | -2.316 | 0.4299 | -28.98% | No Edge vs Benchmark |
+| **ElasticNet / Logistic Baseline** | -0.1622 | 47.84% (62.57%) | -14.73% | +39.63% | 0.440 | -4.51% | -0.914 | 0.3657 | -31.31% | No Edge vs Benchmark |
+| **Meta-Ensemble (Blended)** | -0.1376 | 48.70% (62.57%) | -13.87% | +15.71% | 0.225 | -9.86% | -2.569 | 0.1818 | -45.94% | No Edge vs Benchmark |
 <!-- BENCHMARKS:END -->
 
 ---
