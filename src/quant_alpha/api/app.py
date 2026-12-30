@@ -1067,6 +1067,26 @@ def create_app() -> FastAPI:
         dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
         return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
 
+    @api.get("/api/v1/system/readiness")
+    def api_system_readiness() -> Dict[str, Any]:
+        from quant_alpha.db_backend import get_database_backend_info
+        from quant_alpha.paper.brokers import list_brokers_status
+
+        brokers = list_brokers_status()
+        configured_brokers = [b["broker_id"] for b in brokers if b.get("live_api_configured")]
+        return _clean_value(
+            {
+                "status": "READY",
+                "database": get_database_backend_info(),
+                "brokers_total": len(brokers),
+                "brokers_live_configured": configured_brokers,
+                "trained_horizons": [
+                    h for h in HORIZON_CONFIGS if (ARTIFACTS_DIR / h / "ensemble_bundle.joblib").exists()
+                ],
+                "api_key_protected": bool(os.getenv("QUANT_ALPHA_API_KEY", "").strip()),
+            }
+        )
+
     @api.get("/api/v1/research/tearsheet")
     def api_research_tearsheet(
         horizon: str = Query(default="next_day"),
