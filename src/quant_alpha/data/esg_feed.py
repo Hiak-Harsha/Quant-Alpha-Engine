@@ -247,7 +247,9 @@ def build_causal_esg_features(
     if sub.empty:
         return out
 
-    sub["as_of_date"] = pd.to_datetime(sub["as_of_date"], errors="coerce") + pd.Timedelta(days=publication_lag_days)
+    sub["as_of_date"] = pd.to_datetime(sub["as_of_date"], errors="coerce") + pd.to_timedelta(
+        int(publication_lag_days), unit="D"
+    )
     sub = sub.dropna(subset=["as_of_date"]).sort_values("as_of_date")
     sub = sub.groupby("as_of_date", as_index=True).last()
 

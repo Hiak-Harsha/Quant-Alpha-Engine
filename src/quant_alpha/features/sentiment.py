@@ -253,7 +253,9 @@ def score_news_dataframe(news_df: pd.DataFrame, backend: str = "vader") -> pd.Da
     actual_backend = "finbert" if use_finbert else "vader_lexicon"
 
     out = news_df.copy()
-    combined_text = (out["title"].fillna("") + ". " + out["summary"].fillna("").str[:200]).str.strip()
+    title_col = out["title"].fillna("") if "title" in out.columns else pd.Series("", index=out.index)
+    summary_col = out["summary"].fillna("").astype(str).str[:200] if "summary" in out.columns else pd.Series("", index=out.index)
+    combined_text = (title_col.astype(str) + ". " + summary_col).str.strip()
     scores = [scorer(t) for t in combined_text]
     out["sentiment_score"] = scores
     out["sentiment_backend"] = actual_backend

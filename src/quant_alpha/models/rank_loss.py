@@ -32,9 +32,10 @@ def compute_rank_position_weights(
         valid = np.isfinite(vals)
         if valid.sum() < 4:
             continue
-        ranks = pd.Series(vals[valid]).rank(pct=True, method="average").to_numpy()
-        # Distance from median (0 at middle, 1 at extremes) -> U-shaped emphasis
-        dist_from_mid = 2.0 * np.abs(ranks - 0.5)
+        m = int(valid.sum())
+        ranks01 = (pd.Series(vals[valid]).rank(method="average").to_numpy() - 1.0) / float(max(m - 1, 1))
+        # Exact symmetric distance from median: 0.0 at middle, 1.0 at both extremes
+        dist_from_mid = 2.0 * np.abs(ranks01 - 0.5)
         w = min_weight + tail_boost * (dist_from_mid ** 2)
         w = w / max(np.mean(w), 1e-8)
         weights[idxs[valid]] = w
