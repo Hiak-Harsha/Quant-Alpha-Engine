@@ -315,10 +315,15 @@ export function PredictionLabView({ horizon, universe, selectedTicker }: Props) 
                         <BarChart data={tearsheet.quantiles.buckets}>
                           <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                           <XAxis dataKey="quantile" stroke={pal.tick} />
-                          <YAxis stroke={pal.tick} />
+                          <YAxis stroke={pal.tick} tickFormatter={(v: number) => `${v.toFixed(0)}`} />
                           <ReferenceLine y={0} stroke={pal.axis} />
-                          <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
-                          <Bar dataKey="mean_ret_bps" name="Mean Ret (bps)">
+                          <Tooltip
+                            contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                            itemStyle={{ color: pal.tooltipText }}
+                            labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                            formatter={(val: number) => [`${Number(val).toFixed(2)} bps`, "Mean Fwd Ret"]}
+                          />
+                          <Bar dataKey="mean_ret_bps" name="Mean Ret (bps)" radius={[4, 4, 0, 0]}>
                             {tearsheet.quantiles.buckets.map((b) => (
                               <Cell key={b.quantile} fill={b.mean_ret_bps >= 0 ? pal.green : pal.red} />
                             ))}
@@ -335,10 +340,15 @@ export function PredictionLabView({ horizon, universe, selectedTicker }: Props) 
                       <ResponsiveContainer>
                         <LineChart data={tearsheet.rolling_ic}>
                           <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
-                          <XAxis dataKey="date" stroke={pal.tick} hide />
-                          <YAxis stroke={pal.tick} />
+                          <XAxis dataKey="date" stroke={pal.tick} tick={{ fill: pal.tick, fontSize: 10 }} minTickGap={35} />
+                          <YAxis stroke={pal.tick} tickFormatter={(v: number) => v.toFixed(2)} />
                           <ReferenceLine y={0} stroke={pal.axis} />
-                          <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                          <Tooltip
+                            contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
+                            itemStyle={{ color: pal.tooltipText }}
+                            labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                            formatter={(val: number) => [Number(val).toFixed(4), "Rolling IC"]}
+                          />
                           <Line type="monotone" dataKey="rolling_ic" name="Rolling IC" stroke={pal.accent} strokeWidth={2} dot={false} />
                         </LineChart>
                       </ResponsiveContainer>

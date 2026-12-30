@@ -6,6 +6,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,6 +14,7 @@ import {
 } from "recharts";
 import { api } from "../api";
 import { getChartPalette, useIsDarkTheme } from "../theme";
+import { FocusableTableCard } from "./FocusModal";
 import type { BacktestResponse } from "../types";
 
 interface Props {
@@ -107,6 +109,7 @@ export function BacktestView({ horizon }: Props) {
             </a>
           </div>
         </div>
+        <FocusableTableCard title={`Walk-Forward Leaderboard — ${data.display_name}`} subtitle={`${sortedLeaderboard.length} strategies net of statutory costs`}>
         <div className="table-scroll">
           <table aria-label="Strategy Backtest Leaderboard">
             <thead>
@@ -158,6 +161,7 @@ export function BacktestView({ horizon }: Props) {
             </tbody>
           </table>
         </div>
+        </FocusableTableCard>
       </div>
 
       <div className="grid-2">
@@ -171,10 +175,12 @@ export function BacktestView({ horizon }: Props) {
                 <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
                 <XAxis dataKey="date" tick={{ fill: pal.tick, fontSize: 11 }} minTickGap={30} />
                 <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `${v.toFixed(2)}x`} tick={{ fill: pal.tick, fontSize: 11 }} />
+                <ReferenceLine y={1} stroke={pal.axis} strokeDasharray="3 3" />
                 <Tooltip
                   contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
                   itemStyle={{ color: pal.tooltipText }}
                   labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                  formatter={(v: number) => [`${Number(v).toFixed(3)}x`, ""]}
                   cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -213,6 +219,7 @@ export function BacktestView({ horizon }: Props) {
         <div className="panel-head">
           <h3 className="panel-title">Per-Asset Ensemble Out-of-Sample Summary</h3>
         </div>
+        <FocusableTableCard title="Per-Asset Out-of-Sample Summary" subtitle={`${data.per_asset.length} assets`}>
         <div className="table-scroll">
           <table>
             <thead>
@@ -252,6 +259,7 @@ export function BacktestView({ horizon }: Props) {
             </tbody>
           </table>
         </div>
+        </FocusableTableCard>
       </div>
     </div>
   );
