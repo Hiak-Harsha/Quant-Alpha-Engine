@@ -85,6 +85,12 @@ export function BacktestView({ horizon }: Props) {
 
   return (
     <div>
+      <div className="panel" style={{ padding: "0.7rem 1rem", marginBottom: "1rem" }}>
+        <strong>Strategy &amp; Backtest</strong>{" "}
+        <span className="muted" style={{ fontSize: "0.82rem" }}>
+          — Compares out-of-sample equity curves, drawdowns, and post-cost alpha across all 9 models against Buy &amp; Hold with strict PassGate grading.
+        </span>
+      </div>
       <div className="panel">
         <div className="panel-head">
           <h3 className="panel-title">Out-of-Sample Walk-Forward Leaderboard — {data.display_name}</h3>

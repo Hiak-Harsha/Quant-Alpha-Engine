@@ -90,6 +90,12 @@ export function ModelObservatoryView({ horizon }: Props) {
 
   return (
     <div className="stack">
+      <div className="panel" style={{ padding: "0.7rem 1rem" }}>
+        <strong>Model Observatory</strong>{" "}
+        <span className="muted" style={{ fontSize: "0.82rem" }}>
+          — Tracks active model versions, ensemble weights, Champion–Challenger autotrain runs, PIT data coverage, and promotion alerts.
+        </span>
+      </div>
       <div className="panel">
         <div className="panel-head">
           <div>

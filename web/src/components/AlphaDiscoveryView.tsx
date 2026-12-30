@@ -112,6 +112,12 @@ export function AlphaDiscoveryView({ horizon }: Props) {
 
   return (
     <div className="stack">
+      <div className="panel" style={{ padding: "0.7rem 1rem" }}>
+        <strong>Alpha Discovery</strong>{" "}
+        <span className="muted" style={{ fontSize: "0.82rem" }}>
+          — Measures cross-sectional Rank IC, IC IR, and turnover for every causal factor — honestly logging both accepted and rejected ideas.
+        </span>
+      </div>
       <div className="panel">
         <div className="panel-head">
           <div>
