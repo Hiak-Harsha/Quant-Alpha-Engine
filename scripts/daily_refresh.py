@@ -84,7 +84,8 @@ def main() -> int:
     # Auto-freeze today's live predictions into the archive (zero hindsight bias)
     try:
         events = log_paper_signals(
-            horizon_name="next_day",
+            tickers=list(UNIVERSES["india_market_gold_silver"]),
+            horizons=["next_day"],
             universe_name="india_market_gold_silver",
             use_cache=True,
         )
