@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Search, TrendingDown, TrendingUp } from "lucide-react";
 import { api } from "../api";
+import { FocusableTableCard } from "./FocusModal";
 import { ScreenerPanel } from "./ScreenerPanel";
 import type { ScanResponse } from "../types";
 
@@ -423,6 +424,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
             </select>
           </div>
         </div>
+        <FocusableTableCard title="Live Market Signals" subtitle={`${filteredRows.length} filtered tickers`}>
         <div className="table-scroll">
           <table>
             <thead>
@@ -489,6 +491,7 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
             </tbody>
           </table>
         </div>
+        </FocusableTableCard>
       </div>
       </>
       )}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FocusableTableCard } from "./FocusModal";
 
 interface ScreenerRow {
   ticker: string;
@@ -88,6 +89,10 @@ export function ScreenerPanel({ onSelectTicker }: Props) {
       ) : rows.length === 0 ? (
         <div className="empty-state">No cached stocks match this preset yet.</div>
       ) : (
+        <FocusableTableCard
+          title="Fundamentals & Edge Screener"
+          subtitle={`${rows.length} matching stocks (out of ${totalCached} cached) · Preset: ${preset}`}
+        >
         <div className="table-wrap">
           <table className="data-table" aria-label="Fundamentals screener">
             <thead>
@@ -129,6 +134,7 @@ export function ScreenerPanel({ onSelectTicker }: Props) {
             </tbody>
           </table>
         </div>
+        </FocusableTableCard>
       )}
     </div>
   );
