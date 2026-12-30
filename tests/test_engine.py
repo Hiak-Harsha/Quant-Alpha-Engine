@@ -1972,6 +1972,41 @@ def test_fundamentals_store_edge_scorecard_and_screener(tmp_path) -> None:
     assert client.get("/api/v1/screener?preset=quality_compounders").status_code == 200
 
 
+def test_institutional_tearsheet_quantiles_cvar_and_api() -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.backtest.tearsheet import (
+        compute_quantile_buckets,
+        compute_rolling_rank_ic,
+        compute_tail_risk_metrics,
+    )
+
+    rng = np.random.default_rng(42)
+    dates = np.repeat(pd.date_range("2025-01-01", periods=25, freq="B"), 12)
+    pred = rng.normal(size=len(dates))
+    ret = 0.015 * pred + rng.normal(scale=0.005, size=len(dates))
+    df = pd.DataFrame({"Timestamp": dates, "pred_ret_ensemble": pred, "target_fwd_ret": ret})
+
+    q_res = compute_quantile_buckets(df, bars_per_year=252)
+    assert len(q_res["buckets"]) == 5
+    assert q_res["monotonic"] is True
+    assert q_res["long_short_spread_bps"] > 0
+
+    roll = compute_rolling_rank_ic(df, window_dates=10)
+    assert len(roll) > 0
+    assert roll[-1]["rolling_ic"] > 0.5
+
+    tail = compute_tail_risk_metrics(ret)
+    assert tail["cvar_99_pct"] <= tail["cvar_95_pct"] <= tail["var_95_pct"]
+
+    app_mod = importlib.import_module("quant_alpha.api.app")
+    client = TestClient(app_mod.create_app())
+    assert client.get("/api/v1/research/tearsheet?horizon=next_day").status_code == 200
+
+
+
 
 
 

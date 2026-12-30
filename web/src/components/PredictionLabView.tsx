@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
 import { getChartPalette, useIsDarkTheme } from "../theme";
 
@@ -57,6 +57,33 @@ export function PredictionLabView({ horizon }: Props) {
   const [savingId, setSavingId] = useState<number | null>(null);
   const [draftNotes, setDraftNotes] = useState<Record<number, string>>({});
   const [draftTags, setDraftTags] = useState<Record<number, string>>({});
+  const [tearsheet, setTearsheet] = useState<{
+    available: boolean;
+    n_rows?: number;
+    quantiles?: {
+      buckets: Array<{ quantile: string; mean_ret_bps: number; ann_ret_pct: number; hit_rate_pct: number; sharpe: number; count: number }>;
+      long_short_spread_bps: number;
+      long_short_ann_pct: number;
+      monotonic: boolean;
+    };
+    rolling_ic?: Array<{ date: string; rolling_ic: number }>;
+    tail_risk?: { var_95_pct: number; cvar_95_pct: number; cvar_99_pct: number };
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/v1/research/tearsheet?horizon=${encodeURIComponent(horizon)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled) setTearsheet(json);
+      })
+      .catch(() => {
+        if (!cancelled) setTearsheet(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [horizon]);
 
   useEffect(() => {
     setLoading(true);
@@ -190,6 +217,65 @@ export function PredictionLabView({ horizon }: Props) {
                     <Line type="monotone" dataKey="actual_freq" name="Actual Up Freq %" stroke={pal.green} strokeWidth={2} />
                   </LineChart>
                 </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {tearsheet?.available && (
+            <div className="panel">
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>Institutional Signal Tearsheet ({horizon})</h3>
+                  <p className="muted" style={{ margin: "0.2rem 0 0" }}>
+                    Quantile monotonicity (Q1–Q5), Q5−Q1 long-short spread, rolling 63d Rank IC &amp; empirical tail risk ({tearsheet.n_rows?.toLocaleString()} OOF rows).
+                  </p>
+                </div>
+                <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.8rem" }} className="mono">
+                  <span>Q5−Q1: <strong>{tearsheet.quantiles?.long_short_spread_bps ?? 0} bps</strong> ({tearsheet.quantiles?.monotonic ? "Monotonic ✓" : "Non-monotonic"})</span>
+                  <span>VaR 95%: <strong>{tearsheet.tail_risk?.var_95_pct ?? 0}%</strong></span>
+                  <span>CVaR 95%: <strong>{tearsheet.tail_risk?.cvar_95_pct ?? 0}%</strong></span>
+                  <span>CVaR 99%: <strong>{tearsheet.tail_risk?.cvar_99_pct ?? 0}%</strong></span>
+                </div>
+              </div>
+              <div className="grid-2">
+                {tearsheet.quantiles && tearsheet.quantiles.buckets.length > 0 && (
+                  <div>
+                    <h4 style={{ margin: "0 0 0.4rem", fontSize: "0.85rem" }}>Mean Forward Return by Quantile (bps)</h4>
+                    <div style={{ width: "100%", height: 220 }}>
+                      <ResponsiveContainer>
+                        <BarChart data={tearsheet.quantiles.buckets}>
+                          <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                          <XAxis dataKey="quantile" stroke={pal.tick} />
+                          <YAxis stroke={pal.tick} />
+                          <ReferenceLine y={0} stroke={pal.axis} />
+                          <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                          <Bar dataKey="mean_ret_bps" name="Mean Ret (bps)">
+                            {tearsheet.quantiles.buckets.map((b) => (
+                              <Cell key={b.quantile} fill={b.mean_ret_bps >= 0 ? pal.green : pal.red} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+                {tearsheet.rolling_ic && tearsheet.rolling_ic.length > 0 && (
+                  <div>
+                    <h4 style={{ margin: "0 0 0.4rem", fontSize: "0.85rem" }}>Rolling 63-Date Cross-Sectional Rank IC</h4>
+                    <div style={{ width: "100%", height: 220 }}>
+                      <ResponsiveContainer>
+                        <LineChart data={tearsheet.rolling_ic}>
+                          <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
+                          <XAxis dataKey="date" stroke={pal.tick} hide />
+                          <YAxis stroke={pal.tick} />
+                          <ReferenceLine y={0} stroke={pal.axis} />
+                          <Tooltip contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }} />
+                          <Line type="monotone" dataKey="rolling_ic" name="Rolling IC" stroke={pal.accent} strokeWidth={2} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -1063,6 +1063,14 @@ def create_app() -> FastAPI:
         dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
         return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
 
+    @api.get("/api/v1/research/tearsheet")
+    def api_research_tearsheet(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
+        from quant_alpha.backtest.tearsheet import build_horizon_tearsheet
+
+        if horizon not in HORIZON_CONFIGS:
+            raise HTTPException(status_code=404, detail=f"Unknown horizon '{horizon}'.")
+        return _clean_value(build_horizon_tearsheet(horizon=horizon))
+
     @api.get("/api/v1/fundamentals/{ticker}")
     def api_fundamentals(
         ticker: str,
