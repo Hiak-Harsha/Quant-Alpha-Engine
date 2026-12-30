@@ -788,15 +788,16 @@ export function PaperDeskView({ horizon, universe, availableTickers, scanRows, i
                   <ResponsiveContainer>
                     <ScatterChart>
                       <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} />
-                      <XAxis type="number" dataKey="composite_expected_ret_pct" name="Predicted %" tick={{ fill: pal.tick, fontSize: 11 }} />
-                      <YAxis type="number" dataKey="actual_asset_ret_pct" name="Actual %" tick={{ fill: pal.tick, fontSize: 11 }} />
+                      <XAxis type="number" dataKey="composite_expected_ret_pct" name="Predicted %" tickFormatter={(v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`} tick={{ fill: pal.tick, fontSize: 11 }} />
+                      <YAxis type="number" dataKey="actual_asset_ret_pct" name="Actual %" tickFormatter={(v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`} tick={{ fill: pal.tick, fontSize: 11 }} />
                       <ReferenceLine x={0} stroke={pal.refLine} />
                       <ReferenceLine y={0} stroke={pal.refLine} />
                       <Tooltip
                         contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
                         itemStyle={{ color: pal.tooltipText }}
                         labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
-                        cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
+                        formatter={(val: number, name: string) => [`${Number(val) >= 0 ? "+" : ""}${Number(val).toFixed(2)}%`, name]}
+                        cursor={{ strokeDasharray: "3 3", stroke: pal.refLine }}
                       />
                       <Scatter name="Settled Predictions" data={corr.points} fill={pal.accent} />
                     </ScatterChart>

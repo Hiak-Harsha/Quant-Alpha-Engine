@@ -273,11 +273,12 @@ export function PredictionLabView({ horizon, universe, selectedTicker }: Props) 
                       contentStyle={{ backgroundColor: pal.tooltipBg, border: `1px solid ${pal.tooltipBorder}`, color: pal.tooltipText, borderRadius: 8 }}
                       itemStyle={{ color: pal.tooltipText }}
                       labelStyle={{ color: pal.tooltipText, fontWeight: 600 }}
+                      formatter={(val: number, name: string) => [`${Number(val).toFixed(2)}%`, name]}
                       cursor={{ fill: "rgba(148, 163, 184, 0.14)" }}
                     />
                     <Legend />
-                    <Line type="monotone" dataKey="mean_pred_prob" name="Predicted Prob %" stroke={pal.accent} strokeWidth={2} />
-                    <Line type="monotone" dataKey="actual_freq" name="Actual Up Freq %" stroke={pal.green} strokeWidth={2} />
+                    <Line type="monotone" dataKey="mean_pred_prob" name="Predicted Prob %" stroke={pal.accent} strokeWidth={2} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="actual_freq" name="Actual Up Freq %" stroke={pal.green} strokeWidth={2} dot={{ r: 3 }} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
