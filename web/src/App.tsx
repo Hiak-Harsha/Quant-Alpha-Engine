@@ -431,7 +431,13 @@ export default function App() {
               />
             )}
 
-            {activeTab === "predictions" && <PredictionLabView horizon={horizon} />}
+            {activeTab === "predictions" && (
+              <PredictionLabView
+                horizon={horizon}
+                universe={universe}
+                selectedTicker={selectedTicker}
+              />
+            )}
 
             {activeTab === "alpha" && <AlphaDiscoveryView horizon={horizon} />}
 

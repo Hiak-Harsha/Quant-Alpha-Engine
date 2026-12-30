@@ -5,6 +5,8 @@ import { getChartPalette, useIsDarkTheme } from "../theme";
 
 interface Props {
   horizon: string;
+  universe?: string;
+  selectedTicker?: string;
 }
 
 interface ArchivePrediction {
@@ -37,9 +39,11 @@ const ERROR_TAGS = [
   "clean_hit",
 ];
 
-export function PredictionLabView({ horizon }: Props) {
+export function PredictionLabView({ horizon, universe, selectedTicker }: Props) {
   const isDark = useIsDarkTheme();
   const pal = getChartPalette(isDark);
+  const [scopeTicker, setScopeTicker] = useState<string>("");
+  const [availableTickers, setAvailableTickers] = useState<string[]>([]);
   const [oofRows, setOofRows] = useState<Array<Record<string, string | number>>>([]);
   const [holdoutRows, setHoldoutRows] = useState<Array<Record<string, string | number>>>([]);
   const [calCurve, setCalCurve] = useState<
@@ -73,10 +77,17 @@ export function PredictionLabView({ horizon }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/v1/research/tearsheet?horizon=${encodeURIComponent(horizon)}`)
+    const qs = new URLSearchParams({ horizon });
+    if (scopeTicker) qs.set("ticker", scopeTicker);
+    fetch(`/api/v1/research/tearsheet?${qs.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (!cancelled) setTearsheet(json);
+        if (!cancelled) {
+          setTearsheet(json);
+          if (Array.isArray(json?.available_tickers) && json.available_tickers.length > 0) {
+            setAvailableTickers(json.available_tickers);
+          }
+        }
       })
       .catch(() => {
         if (!cancelled) setTearsheet(null);
@@ -84,7 +95,11 @@ export function PredictionLabView({ horizon }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [horizon]);
+  }, [horizon, scopeTicker]);
+
+  useEffect(() => {
+    setArchiveTicker(scopeTicker);
+  }, [scopeTicker]);
 
   useEffect(() => {
     setLoading(true);
@@ -187,24 +202,45 @@ export function PredictionLabView({ horizon }: Props) {
 
   return (
     <div className="stack">
-      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
-        {(
-          [
-            ["tearsheet", "Signal Tearsheet"],
-            ["metrics", "OOF & Holdout"],
-            ["archive", `Prediction Archive (${archiveRows.length})`],
-          ] as Array<["tearsheet" | "metrics" | "archive", string]>
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={activeTab === key ? "btn btn-primary" : "btn"}
-            onClick={() => setActiveTab(key)}
-            style={{ fontSize: "0.8rem", padding: "6px 12px" }}
+      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+          {(
+            [
+              ["tearsheet", "Signal Tearsheet"],
+              ["metrics", "OOF & Holdout"],
+              ["archive", `Prediction Archive (${archiveRows.length})`],
+            ] as Array<["tearsheet" | "metrics" | "archive", string]>
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={activeTab === key ? "btn btn-primary" : "btn"}
+              onClick={() => setActiveTab(key)}
+              style={{ fontSize: "0.8rem", padding: "6px 12px" }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.78rem" }}>
+          {universe && <span className="muted mono">Universe: {universe}</span>}
+          <select
+            value={scopeTicker}
+            onChange={(e) => setScopeTicker(e.target.value)}
+            aria-label="Filter analytics by stock"
+            style={{ fontSize: "0.78rem", padding: "4px 8px" }}
           >
-            {label}
-          </button>
-        ))}
+            <option value="">All Stocks ({availableTickers.length || "artifact"})</option>
+            {selectedTicker && !availableTickers.includes(selectedTicker) && (
+              <option value={selectedTicker}>{selectedTicker}</option>
+            )}
+            {availableTickers.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {loading && <div className="empty-state">Loading prediction laboratory metrics...</div>}
@@ -239,6 +275,12 @@ export function PredictionLabView({ horizon }: Props) {
                   </LineChart>
                 </ResponsiveContainer>
               </div>
+            </div>
+          )}
+
+          {activeTab === "tearsheet" && tearsheet && !tearsheet.available && (
+            <div className="empty-state">
+              {`No OOF tearsheet available for ${scopeTicker || horizon}. Try selecting "All Stocks" or another ticker from the dropdown.`}
             </div>
           )}
 

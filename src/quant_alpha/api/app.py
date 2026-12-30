@@ -136,7 +136,8 @@ class _RuntimeState:
         self.backtest_cache.pop(horizon, None)
         self.factors_cache.pop(horizon, None)
         self.predictions_lab_cache.pop(horizon, None)
-        self.tearsheet_cache.pop(horizon, None)
+        for k in [key for key in list(self.tearsheet_cache.keys()) if key == horizon or key.startswith(f"{horizon}:")]:
+            self.tearsheet_cache.pop(k, None)
         self.asset_horizons_cache.clear()
         self.asset_reports.clear()
 
@@ -1066,14 +1067,21 @@ def create_app() -> FastAPI:
         return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
 
     @api.get("/api/v1/research/tearsheet")
-    def api_research_tearsheet(horizon: str = Query(default="next_day")) -> Dict[str, Any]:
+    def api_research_tearsheet(
+        horizon: str = Query(default="next_day"),
+        ticker: Optional[str] = Query(default=None),
+    ) -> Dict[str, Any]:
         from quant_alpha.backtest.tearsheet import build_horizon_tearsheet
 
         if horizon not in HORIZON_CONFIGS:
             raise HTTPException(status_code=404, detail=f"Unknown horizon '{horizon}'.")
-        if horizon not in state.tearsheet_cache:
-            state.tearsheet_cache[horizon] = _clean_value(build_horizon_tearsheet(horizon=horizon))
-        return state.tearsheet_cache[horizon]
+        t_clean = ticker.upper().strip() if ticker else ""
+        cache_key = f"{horizon}:{t_clean}" if t_clean else horizon
+        if cache_key not in state.tearsheet_cache:
+            state.tearsheet_cache[cache_key] = _clean_value(
+                build_horizon_tearsheet(horizon=horizon, ticker=t_clean or None)
+            )
+        return state.tearsheet_cache[cache_key]
 
     @api.get("/api/v1/fundamentals/{ticker}")
     def api_fundamentals(

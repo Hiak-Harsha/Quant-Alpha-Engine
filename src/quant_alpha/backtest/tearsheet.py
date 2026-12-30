@@ -120,13 +120,31 @@ def compute_tail_risk_metrics(returns: np.ndarray) -> Dict[str, float]:
     }
 
 
-def build_horizon_tearsheet(horizon: str = "next_day") -> Dict[str, Any]:
-    """Load saved OOF predictions for a horizon and compute full institutional tearsheet."""
+def build_horizon_tearsheet(horizon: str = "next_day", ticker: str | None = None) -> Dict[str, Any]:
+    """Load saved OOF predictions for a horizon (optionally sliced to one ticker) and compute tearsheet."""
     pq = ARTIFACTS_DIR / horizon / "oof_predictions.parquet"
     if not pq.exists():
         return {"horizon": horizon, "available": False, "reason": "No oof_predictions.parquet found."}
 
     df = pd.read_parquet(pq)
+    available_tickers = (
+        sorted(df["ticker"].dropna().astype(str).unique().tolist())
+        if "ticker" in df.columns
+        else []
+    )
+    t_filter = str(ticker).upper().strip() if ticker else ""
+    if t_filter and "ticker" in df.columns:
+        sub = df[df["ticker"].astype(str).str.upper() == t_filter]
+        if sub.empty:
+            return {
+                "horizon": horizon,
+                "ticker": t_filter,
+                "available": False,
+                "reason": f"Ticker '{t_filter}' is not in the saved '{horizon}' OOF artifact.",
+                "available_tickers": available_tickers,
+            }
+        df = sub
+
     pred_col = "pred_ret_ensemble" if "pred_ret_ensemble" in df.columns else next(
         (c for c in df.columns if c.startswith("pred_ret_")), ""
     )
@@ -135,7 +153,7 @@ def build_horizon_tearsheet(horizon: str = "next_day") -> Dict[str, Any]:
 
     bars_per_year = {"intraday": 252 * 6, "next_day": 252, "swing": 52, "longterm": 12}.get(horizon, 252)
     q_res = compute_quantile_buckets(df, pred_col=pred_col, ret_col="target_fwd_ret", bars_per_year=bars_per_year)
-    roll_ic = compute_rolling_rank_ic(df, pred_col=pred_col, ret_col="target_fwd_ret")
+    roll_ic = compute_rolling_rank_ic(df, pred_col=pred_col, ret_col="target_fwd_ret") if not t_filter else []
 
     # Long-short daily proxy returns for tail risk (sign(pred) * ret)
     sig = np.sign(pd.to_numeric(df[pred_col], errors="coerce").fillna(0.0).to_numpy(dtype=float))
@@ -144,8 +162,10 @@ def build_horizon_tearsheet(horizon: str = "next_day") -> Dict[str, Any]:
 
     return {
         "horizon": horizon,
+        "ticker": t_filter or None,
         "available": True,
         "n_rows": int(len(df)),
+        "available_tickers": available_tickers,
         "quantiles": q_res,
         "rolling_ic": roll_ic,
         "tail_risk": tail,
