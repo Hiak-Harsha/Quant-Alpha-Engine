@@ -257,6 +257,7 @@ class PaperBrokerSimulator:
         slippage_bps: float = 2.0,
         broker_id: str = "simulated",
         product_type: str = "CNC",
+        avg_daily_value: Optional[float] = None,
     ) -> OrderPreview:
         """Validate execution rules (market/currency, CNC/MIS, limit/stop/bracket, slippage) & compute fees."""
         acc = self.get_account(account_id)
@@ -308,7 +309,15 @@ class PaperBrokerSimulator:
                 return OrderPreview(False, f"STOP {side_u} @ {sp:,.2f} not triggered at market {p:,.2f}.", t_clean, side_u, q, p, 0.0, {}, 0.0, 0.0)
 
         if apply_slippage and otype in {"MARKET", "STOP", "BRACKET"}:
-            impact_frac = (max(0.0, spread_bps) * 0.5 + max(0.0, slippage_bps)) / 10000.0
+            if avg_daily_value is not None and float(avg_daily_value) > 0.0:
+                total_bps = self.estimate_liquidity_slippage_bps(
+                    order_notional=p * q,
+                    avg_daily_value=float(avg_daily_value),
+                    base_spread_bps=max(0.0, spread_bps),
+                )
+            else:
+                total_bps = max(0.0, spread_bps) * 0.5 + max(0.0, slippage_bps)
+            impact_frac = total_bps / 10000.0
             p = round(p * (1.0 + impact_frac) if side_u == "BUY" else p * (1.0 - impact_frac), 4)
         if not is_crypto_ticker(t_clean) and abs(q - round(q)) > 1e-6:
             return OrderPreview(

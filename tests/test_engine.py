@@ -1855,6 +1855,14 @@ def test_sqlite_wal_slippage_and_archive_api(tmp_path) -> None:
     sim = PaperBrokerSimulator(db_path=tmp_path / "sim.db")
     slip = sim.estimate_liquidity_slippage_bps(order_notional=100000, avg_daily_value=10000000)
     assert slip > 2.5
+    prev_hi = sim.preview_order(
+        "india_inr_desk", "RELIANCE.NS", "BUY", 10, 1000.0, apply_slippage=True, avg_daily_value=100000.0
+    )
+    prev_lo = sim.preview_order(
+        "india_inr_desk", "RELIANCE.NS", "BUY", 10, 1000.0, apply_slippage=True, avg_daily_value=100000000.0
+    )
+    assert prev_hi.valid and prev_lo.valid
+    assert prev_hi.price > prev_lo.price
     snap = sim.record_equity_snapshot("india_inr_desk")
     assert snap["account_id"] == "india_inr_desk"
     assert len(sim.get_equity_history("india_inr_desk")) == 1
