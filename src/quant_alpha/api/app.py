@@ -369,8 +369,9 @@ def create_app() -> FastAPI:
         is_stale = False
         refreshing = False
         if snap is None and not refresh:
-            # Never serve snapshots older than 24h silently; force a fresh scan instead.
-            stale_snap = load_scan_snapshot(horizon, universe, ttl_hours=24.0)
+            # Always serve the latest snapshot immediately (<200ms) with explicit is_stale/refreshing flags
+            # so the UI never hangs on a 120-ticker live fetch; refresh runs cleanly in the background.
+            stale_snap = load_scan_snapshot(horizon, universe, ttl_hours=720.0)
             if stale_snap is not None:
                 snap = stale_snap
                 is_stale = True
@@ -1020,7 +1021,7 @@ def create_app() -> FastAPI:
                     pass
             return _clean_value(snap)
 
-        return _get_cached_endpoint(f"deriv:{sym}", 60.0, _load)
+        return _get_cached_endpoint(f"deriv:{sym}", 300.0, _load)
 
     @api.get("/api/v1/india/derivatives/history")
     def api_india_derivatives_history(
@@ -1031,13 +1032,13 @@ def create_app() -> FastAPI:
 
     @api.get("/api/v1/india/fii-dii")
     def api_india_fii_dii() -> Dict[str, Any]:
-        return _get_cached_endpoint("fii_dii", 60.0, lambda: _clean_value(fetch_nse_fii_dii_flows()))
+        return _get_cached_endpoint("fii_dii", 900.0, lambda: _clean_value(fetch_nse_fii_dii_flows()))
 
     @api.get("/api/v1/data/pit/status")
     def api_data_pit_status() -> Dict[str, Any]:
         from quant_alpha.data.pit_store import PointInTimeStore
 
-        return _clean_value(PointInTimeStore().get_status())
+        return _get_cached_endpoint("pit_status", 120.0, lambda: _clean_value(PointInTimeStore().get_status()))
 
     @api.get("/api/v1/factors/discovered")
     def api_factors_discovered(
