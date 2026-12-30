@@ -358,13 +358,13 @@ class AutoRetrainScheduler:
         self._thread: Optional[threading.Thread] = None
         self._running_job = False
         self._horizons: List[str] = ["intraday", "next_day", "swing", "longterm"]
-        self._universe: str = "india_market_gold_silver"
+        self._universe: str = "india_nifty100_growth"
         self._interval_hours: float = 168.0
         self._cycles: int = 0
         self._last_error: Optional[str] = None
         self._last_result: Optional[Dict[str, Any]] = None
-        self._tune: bool = False
-        self._n_trials: int = 10
+        self._tune: bool = True
+        self._n_trials: int = 12
         self._on_promote = None
 
     def set_on_promote(self, callback) -> None:
@@ -373,9 +373,9 @@ class AutoRetrainScheduler:
     def run_once_async(
         self,
         horizon: str,
-        universe: str = "india_market_gold_silver",
-        tune: bool = False,
-        n_trials: int = 10,
+        universe: str = "india_nifty100_growth",
+        tune: bool = True,
+        n_trials: int = 12,
     ) -> Dict[str, Any]:
         import threading
 
@@ -417,10 +417,10 @@ class AutoRetrainScheduler:
     def start(
         self,
         horizons: Optional[List[str]] = None,
-        universe: str = "india_market_gold_silver",
+        universe: str = "india_nifty100_growth",
         interval_hours: float = 168.0,
-        tune: bool = False,
-        n_trials: int = 10,
+        tune: bool = True,
+        n_trials: int = 12,
     ) -> Dict[str, Any]:
         import threading
 

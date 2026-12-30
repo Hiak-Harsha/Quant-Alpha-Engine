@@ -73,7 +73,7 @@ def main() -> int:
     # Auto-freeze today's live predictions into the archive (zero hindsight bias)
     try:
         req = urllib.request.Request(
-            f"{BASE_URL}/api/paper/log-signals?horizon=next_day&universe=india_market_gold_silver",
+            f"{BASE_URL}/api/paper/log-signals?horizon=next_day&universe=india_nifty100_growth",
             method="POST",
             headers={"Accept": "application/json"},
         )
