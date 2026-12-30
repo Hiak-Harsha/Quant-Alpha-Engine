@@ -28,7 +28,12 @@ TARGETS = [
     ("next_day", "us_equities"),
     ("next_day", "diversified_all"),
     ("swing", "india_market_gold_silver"),
+    ("swing", "us_equities"),
+    ("swing", "diversified_all"),
     ("longterm", "india_market_gold_silver"),
+    ("intraday", "india_market_gold_silver"),
+    ("intraday", "us_equities"),
+    ("intraday", "diversified_all"),
 ]
 
 
