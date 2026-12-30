@@ -111,6 +111,9 @@ def cmd_train_backtest(
 
     bt.leaderboard.to_csv(REPORTS_DIR / f"leaderboard_{horizon}.csv", index=False)
     bt.per_asset_summary.to_csv(REPORTS_DIR / f"per_asset_{horizon}.csv", index=False)
+    from quant_alpha.models.autotrain import _persist_backtest_outputs
+
+    _persist_backtest_outputs(horizon, bt)
     return 0
 
 

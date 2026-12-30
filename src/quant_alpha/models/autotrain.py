@@ -31,6 +31,11 @@ def evaluate_challenger_promotion(
     c_al = float(champion_metrics.get("alpha_ann_pct", 0.0))
     n_al = float(challenger_metrics.get("alpha_ann_pct", 0.0))
 
+    c_dsr = float(champion_metrics.get("dsr_prob", 0.0))
+    n_dsr = float(challenger_metrics.get("dsr_prob", 0.0))
+    c_hr = float(champion_metrics.get("hit_rate_pct", 0.0))
+    n_hr = float(challenger_metrics.get("hit_rate_pct", 0.0))
+
     ic_delta = n_ic - c_ic
     sharpe_delta = n_sh - c_sh
     alpha_delta = n_al - c_al
@@ -46,6 +51,10 @@ def evaluate_challenger_promotion(
         reasons.append(f"Alpha regressed ({alpha_delta:+.2f}%/yr)")
     if not dd_ok:
         reasons.append(f"Max DD worsened ({n_dd:.2f}% vs {c_dd:.2f}%)")
+    if c_dsr > 0.0 and (n_dsr - c_dsr) < -0.05:
+        reasons.append(f"DSR regressed ({n_dsr:.3f} vs {c_dsr:.3f})")
+    if c_hr > 0.0 and (n_hr - c_hr) < -2.0:
+        reasons.append(f"Hit rate regressed ({n_hr:.2f}% vs {c_hr:.2f}%)")
 
     promote = len(reasons) == 0
     return {
@@ -96,7 +105,9 @@ def record_autotrain_event(
     """Persist a Champion-Challenger evaluation decision to SQLite."""
     path = db_path or _default_autotrain_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(path)) as conn:
+    from quant_alpha.db import connect_sqlite
+
+    with connect_sqlite(path) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS autotrain_events (
@@ -143,8 +154,9 @@ def get_autotrain_history(horizon: Optional[str] = None, limit: int = 50, db_pat
     if not path.exists():
         return []
     safe_limit = max(1, min(int(limit), 500))
-    with sqlite3.connect(str(path)) as conn:
-        conn.row_factory = sqlite3.Row
+    from quant_alpha.db import connect_sqlite
+
+    with connect_sqlite(path, row_factory=sqlite3.Row) as conn:
         if horizon:
             rows = conn.execute(
                 "SELECT * FROM autotrain_events WHERE horizon = ? ORDER BY ts DESC LIMIT ?",
@@ -251,15 +263,17 @@ def _persist_backtest_outputs(horizon: str, bt: Any) -> None:
 
 def run_champion_challenger_retrain(
     horizon: str = "next_day",
-    universe: str = "india_market_gold_silver",
-    tune: bool = False,
-    n_trials: int = 10,
+    universe: str = "india_nifty100_growth",
+    tune: bool = True,
+    n_trials: int = 12,
     on_promote=None,
     db_path=None,
 ) -> Dict[str, Any]:
-    """Train a fresh Challenger, compare strictly vs. Champion OOS, and promote only if better."""
+    """Train a fresh multimodal Challenger, compare strictly vs. Champion OOS, and promote only if better."""
     from quant_alpha.backtest.engine import run_backtest_comparison
     from quant_alpha.config import GLOBAL_DRIVERS, HORIZON_CONFIGS, UNIVERSES, EngineSettings
+    from quant_alpha.data.esg_feed import ESGStore
+    from quant_alpha.data.historical_news_feed import load_historical_news_df
     from quant_alpha.data.macro_feed import load_all_macro_series
     from quant_alpha.data.market_feed import fetch_universe_ohlcv
     from quant_alpha.features.pipeline import build_universe_dataset
@@ -272,13 +286,22 @@ def run_champion_challenger_retrain(
     settings = EngineSettings()
     champion_metrics = _load_champion_metrics(horizon)
 
-    tickers = list(UNIVERSES.get(universe, UNIVERSES["india_market_gold_silver"]))
+    tickers = list(UNIVERSES.get(universe, UNIVERSES["india_nifty100_growth"]))
     fetch_list = list(dict.fromkeys(tickers + list(GLOBAL_DRIVERS)))
     ohlcv_map, _fetch_errors = fetch_universe_ohlcv(
         fetch_list, period=hcfg.period, interval=hcfg.interval, settings=settings
     )
     macro_df = load_all_macro_series(use_cache=True, settings=settings)
-    dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
+    news_history_df = load_historical_news_df()
+    esg_df = ESGStore().load_dataframe(tickers)
+    dataset = build_universe_dataset(
+        tickers,
+        ohlcv_map,
+        macro_df,
+        hcfg,
+        news_history_df=news_history_df,
+        esg_df=esg_df,
+    )
 
     # Train Challenger in memory first (save_artifacts=False) so Champion is NEVER clobbered by a worse model
     ens_res = train_and_evaluate_walkforward(
