@@ -197,22 +197,92 @@ def score_headline(text: str) -> float:
     return float(np.clip(base + phrase_bonus, -1.0, 1.0))
 
 
-def score_news_dataframe(news_df: pd.DataFrame) -> pd.DataFrame:
-    """Score every headline in news_df with financial sentiment and polarity label."""
+_FINBERT_PIPELINE = None
+_FINBERT_UNAVAILABLE = False
+
+
+def _load_finbert_pipeline():
+    """Lazily load ProsusAI/finbert when transformers + torch are installed."""
+    global _FINBERT_PIPELINE, _FINBERT_UNAVAILABLE
+    if _FINBERT_UNAVAILABLE:
+        return None
+    if _FINBERT_PIPELINE is not None:
+        return _FINBERT_PIPELINE
+    try:
+        from transformers import pipeline  # type: ignore[import-not-found]
+
+        _FINBERT_PIPELINE = pipeline(
+            "text-classification",
+            model="ProsusAI/finbert",
+            top_k=None,
+            truncation=True,
+            max_length=256,
+        )
+        return _FINBERT_PIPELINE
+    except Exception:
+        _FINBERT_UNAVAILABLE = True
+        return None
+
+
+def score_headline_finbert(text: str) -> float:
+    """Score headline in [-1.0, +1.0] via FinBERT, falling back cleanly to VADER + lexicon."""
+    if not text:
+        return 0.0
+    pipe = _load_finbert_pipeline()
+    if pipe is None:
+        return score_headline(text)
+    try:
+        res = pipe(text[:512])
+        items = res[0] if (res and isinstance(res[0], list)) else res
+        probs = {str(it.get("label", "")).lower(): float(it.get("score", 0.0)) for it in items}
+        return float(np.clip(probs.get("positive", 0.0) - probs.get("negative", 0.0), -1.0, 1.0))
+    except Exception:
+        return score_headline(text)
+
+
+def score_news_dataframe(news_df: pd.DataFrame, backend: str = "vader") -> pd.DataFrame:
+    """Score every headline in news_df using 'vader' (default), 'finbert', or 'auto'."""
     if news_df is None or news_df.empty:
         return pd.DataFrame(
-            columns=["published_at", "title", "summary", "source", "feed", "ticker", "url", "sentiment_score", "sentiment_label"]
+            columns=["published_at", "title", "summary", "source", "feed", "ticker", "url", "sentiment_score", "sentiment_label", "sentiment_backend"]
         )
+
+    mode = str(backend or "vader").lower().strip()
+    use_finbert = mode in {"finbert", "auto"} and _load_finbert_pipeline() is not None
+    scorer = score_headline_finbert if use_finbert else score_headline
+    actual_backend = "finbert" if use_finbert else "vader_lexicon"
 
     out = news_df.copy()
     combined_text = (out["title"].fillna("") + ". " + out["summary"].fillna("").str[:200]).str.strip()
-    scores = [score_headline(t) for t in combined_text]
+    scores = [scorer(t) for t in combined_text]
     out["sentiment_score"] = scores
+    out["sentiment_backend"] = actual_backend
     out["sentiment_label"] = np.where(
         out["sentiment_score"] >= 0.15,
         "Bullish",
         np.where(out["sentiment_score"] <= -0.15, "Bearish", "Neutral"),
     )
+    return out
+
+
+def benchmark_sentiment_backends(news_df: pd.DataFrame) -> Dict[str, Any]:
+    """Compare VADER+lexicon vs FinBERT coverage/agreement for capstone evaluation."""
+    if news_df is None or news_df.empty:
+        return {"n_rows": 0, "finbert_available": _load_finbert_pipeline() is not None}
+    vader_df = score_news_dataframe(news_df, backend="vader")
+    finbert_avail = _load_finbert_pipeline() is not None
+    out: Dict[str, Any] = {
+        "n_rows": int(len(vader_df)),
+        "finbert_available": finbert_avail,
+        "vader_mean": round(float(vader_df["sentiment_score"].mean()), 4),
+        "vader_std": round(float(vader_df["sentiment_score"].std(ddof=0)), 4),
+    }
+    if finbert_avail:
+        fb_df = score_news_dataframe(news_df, backend="finbert")
+        agree = float((vader_df["sentiment_label"] == fb_df["sentiment_label"]).mean() * 100.0)
+        out["finbert_mean"] = round(float(fb_df["sentiment_score"].mean()), 4)
+        out["finbert_std"] = round(float(fb_df["sentiment_score"].std(ddof=0)), 4)
+        out["label_agreement_pct"] = round(agree, 2)
     return out
 
 

@@ -1869,6 +1869,46 @@ def test_sqlite_wal_slippage_and_archive_api(tmp_path) -> None:
     assert client.get("/api/v1/paper/equity-history").status_code == 200
 
 
+def test_2026_upgrades_rank_loss_finbert_fallback_and_patch_seq() -> None:
+    from quant_alpha.features.sentiment import benchmark_sentiment_backends, score_news_dataframe
+    from quant_alpha.models.patch_seq import PatchTemporalRegressor
+    from quant_alpha.models.rank_loss import compute_rank_position_weights, compute_top_bottom_spread
+
+    # 1. U-shaped rank-position weights emphasize head & tail stocks over the middle
+    ts = np.repeat(pd.date_range("2026-01-01", periods=2, freq="B"), 10)
+    y = np.tile(np.linspace(-0.05, 0.05, 10), 2)
+    w = compute_rank_position_weights(y, ts, tail_boost=2.0, min_weight=0.5)
+    assert w.shape == y.shape
+    assert w[0] > w[4] and w[9] > w[5]
+    assert np.isclose(np.mean(w[:10]), 1.0, atol=1e-6)
+
+    spread = compute_top_bottom_spread(y, y, ts, quantile=0.2, min_cross_section=8)
+    assert spread["mean_spread"] > 0.0
+    assert spread["positive_date_pct"] == 100.0
+
+    # 2. Sentiment backend supports vader, finbert (graceful fallback), and benchmark helper
+    news_df = pd.DataFrame(
+        [{"title": "Reliance surges after record earnings beat", "summary": "Strong guidance raise."}]
+    )
+    scored_v = score_news_dataframe(news_df, backend="vader")
+    scored_fb = score_news_dataframe(news_df, backend="auto")
+    assert scored_v["sentiment_backend"].iloc[0] == "vader_lexicon"
+    assert scored_fb["sentiment_score"].iloc[0] > 0.0
+    bm = benchmark_sentiment_backends(news_df)
+    assert bm["n_rows"] == 1
+
+    # 3. PatchTST-inspired temporal regressor fits/predicts finite values cleanly
+    rng = np.random.default_rng(7)
+    X = rng.normal(size=(80, 6))
+    y_reg = 0.4 * X[:, 0] - 0.3 * X[:, 1] + rng.normal(scale=0.1, size=80)
+    reg = PatchTemporalRegressor(alpha=10.0)
+    reg.fit(X[:60], y_reg[:60], sample_weight=np.ones(60))
+    preds = reg.predict(X[60:])
+    assert preds.shape == (20,)
+    assert np.all(np.isfinite(preds))
+
+
+
 
 
 
