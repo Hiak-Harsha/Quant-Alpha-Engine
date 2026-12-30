@@ -47,6 +47,7 @@ export function PredictionLabView({ horizon }: Props) {
   >([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"tearsheet" | "metrics" | "archive">("tearsheet");
 
   // Daily Prediction Archive & Post-Mortem state
   const [archiveDate, setArchiveDate] = useState<string>("");
@@ -186,15 +187,35 @@ export function PredictionLabView({ horizon }: Props) {
 
   return (
     <div className="stack">
+      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+        {(
+          [
+            ["tearsheet", "Signal Tearsheet"],
+            ["metrics", "OOF & Holdout"],
+            ["archive", `Prediction Archive (${archiveRows.length})`],
+          ] as Array<["tearsheet" | "metrics" | "archive", string]>
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={activeTab === key ? "btn btn-primary" : "btn"}
+            onClick={() => setActiveTab(key)}
+            style={{ fontSize: "0.8rem", padding: "6px 12px" }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {loading && <div className="empty-state">Loading prediction laboratory metrics...</div>}
       {error && <div className="error-banner">{error}</div>}
 
       {!loading && !error && (
         <>
-          {renderTable(`Walk-Forward OOF Evaluation (${horizon})`, oofRows)}
-          {renderTable(`Untouched Final Holdout Evaluation (${horizon})`, holdoutRows)}
+          {activeTab === "metrics" && renderTable(`Walk-Forward OOF Evaluation (${horizon})`, oofRows)}
+          {activeTab === "metrics" && renderTable(`Untouched Final Holdout Evaluation (${horizon})`, holdoutRows)}
 
-          {calCurve.length > 0 && (
+          {activeTab === "metrics" && calCurve.length > 0 && (
             <div className="panel">
               <h3>Probability Calibration Reliability Curve (Meta-Ensemble OOF)</h3>
               <p className="muted">
@@ -221,7 +242,7 @@ export function PredictionLabView({ horizon }: Props) {
             </div>
           )}
 
-          {tearsheet?.available && (
+          {activeTab === "tearsheet" && tearsheet?.available && (
             <div className="panel">
               <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
                 <div>
@@ -281,6 +302,7 @@ export function PredictionLabView({ horizon }: Props) {
           )}
 
           {/* Daily Prediction Archive & Post-Mortem Review */}
+          {activeTab === "archive" && (
           <div className="panel">
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "0.75rem" }}>
               <div>
@@ -399,6 +421,7 @@ export function PredictionLabView({ horizon }: Props) {
               </div>
             )}
           </div>
+          )}
         </>
       )}
     </div>

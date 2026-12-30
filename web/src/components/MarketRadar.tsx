@@ -25,6 +25,7 @@ function verdictBadge(rawVerdict: string) {
 }
 
 export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Props) {
+  const [radarTab, setRadarTab] = useState<"radar" | "screener">("radar");
   const [search, setSearch] = useState("");
   const [segment, setSegment] = useState("ALL");
   const [signalFilter, setSignalFilter] = useState("ALL");
@@ -116,6 +117,29 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
 
   return (
     <div>
+      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center", marginBottom: "0.85rem" }}>
+        <button
+          type="button"
+          className={radarTab === "radar" ? "btn btn-primary" : "btn"}
+          onClick={() => setRadarTab("radar")}
+          style={{ fontSize: "0.8rem", padding: "6px 12px" }}
+        >
+          Radar &amp; Signals
+        </button>
+        <button
+          type="button"
+          className={radarTab === "screener" ? "btn btn-primary" : "btn"}
+          onClick={() => setRadarTab("screener")}
+          style={{ fontSize: "0.8rem", padding: "6px 12px" }}
+        >
+          Fundamentals Screener
+        </button>
+      </div>
+
+      {radarTab === "screener" ? (
+        <ScreenerPanel onSelectTicker={onSelectTicker} />
+      ) : (
+      <>
       {/* Live NSE Derivatives & FII/DII Institutional Flow */}
       {(deriv || fiiDii) && (
         <div className="panel" style={{ marginBottom: "1rem" }}>
@@ -466,8 +490,8 @@ export function MarketRadar({ scan, loading, onSelectTicker, onQuickTrade }: Pro
           </table>
         </div>
       </div>
-
-      <ScreenerPanel onSelectTicker={onSelectTicker} />
+      </>
+      )}
     </div>
   );
 }
