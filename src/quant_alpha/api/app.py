@@ -1063,6 +1063,25 @@ def create_app() -> FastAPI:
         dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
         return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
 
+    @api.get("/api/v1/fundamentals/{ticker}")
+    def api_fundamentals(
+        ticker: str,
+        refresh: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        from quant_alpha.data.fundamentals_feed import fetch_fundamentals
+
+        return _clean_value(fetch_fundamentals(ticker, refresh=refresh))
+
+    @api.get("/api/v1/screener")
+    def api_screener(
+        preset: Optional[str] = Query(default="quality_compounders"),
+        universe: Optional[str] = Query(default=None),
+    ) -> Dict[str, Any]:
+        from quant_alpha.screener import run_screener
+
+        tks = list(UNIVERSES[universe]) if (universe and universe in UNIVERSES) else None
+        return _clean_value(run_screener(preset=preset, tickers=tks))
+
     @api.get("/api/v1/data/esg/status")
     def api_esg_status() -> Dict[str, Any]:
         from quant_alpha.data.esg_feed import ESGStore

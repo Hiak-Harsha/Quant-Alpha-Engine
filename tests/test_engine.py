@@ -1923,6 +1923,56 @@ def test_2026_upgrades_rank_loss_finbert_fallback_and_patch_seq() -> None:
     assert np.all(np.isfinite(preds))
 
 
+def test_fundamentals_store_edge_scorecard_and_screener(tmp_path) -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.data.fundamentals_feed import FundamentalsStore, compute_edge_scorecard
+    from quant_alpha.screener import run_screener
+
+    store = FundamentalsStore(db_path=tmp_path / "fund.db")
+    store.upsert(
+        {
+            "ticker": "INFY.NS",
+            "sector": "Technology",
+            "pe_trailing": 21.0,
+            "roe_pct": 30.0,
+            "debt_to_equity": 10.0,
+            "profit_margin_pct": 19.0,
+            "revenue_growth_pct": 16.0,
+            "beta": 0.9,
+            "dividend_yield_pct": 2.2,
+        }
+    )
+    store.upsert(
+        {
+            "ticker": "WEAK.NS",
+            "sector": "Industrial",
+            "pe_trailing": 85.0,
+            "roe_pct": 3.0,
+            "debt_to_equity": 220.0,
+            "profit_margin_pct": -2.0,
+            "revenue_growth_pct": -5.0,
+            "beta": 1.6,
+            "dividend_yield_pct": 0.0,
+        }
+    )
+    infy_card = compute_edge_scorecard(store.get("INFY.NS") or {}, ml_prob_up_pct=58.0)
+    weak_card = compute_edge_scorecard(store.get("WEAK.NS") or {}, ml_prob_up_pct=42.0)
+    assert infy_card["edge_score"] > weak_card["edge_score"]
+    assert infy_card["tier"] == "Strong"
+
+    res = run_screener(preset="quality_compounders", store=store)
+    assert res["matched_count"] == 1
+    assert res["results"][0]["ticker"] == "INFY.NS"
+
+    app_mod = importlib.import_module("quant_alpha.api.app")
+    client = TestClient(app_mod.create_app())
+    assert client.get("/api/v1/screener?preset=quality_compounders").status_code == 200
+
+
+
 
 
 

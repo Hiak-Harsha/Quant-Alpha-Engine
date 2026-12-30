@@ -47,7 +47,45 @@ const TIMEFRAMES: TimeframeOption[] = [
   { label: "MAX", range: "max", interval: "1wk", intraday: false },
 ];
 
-type OverlayKey = "sma20" | "sma50" | "ema12" | "vwap";
+type OverlayKey = "sma20" | "sma50" | "ema12" | "vwap" | "bb" | "sr";
+
+function calcBollinger(bars: BarPoint[], period = 20, mult = 2): { upper: Array<number | null>; lower: Array<number | null> } {
+  const upper: Array<number | null> = new Array(bars.length).fill(null);
+  const lower: Array<number | null> = new Array(bars.length).fill(null);
+  for (let i = period - 1; i < bars.length; i++) {
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) sum += bars[j].close;
+    const mean = sum / period;
+    let varSum = 0;
+    for (let j = i - period + 1; j <= i; j++) varSum += (bars[j].close - mean) ** 2;
+    const std = Math.sqrt(varSum / period);
+    upper[i] = mean + mult * std;
+    lower[i] = mean - mult * std;
+  }
+  return { upper, lower };
+}
+
+function calcRSI14(bars: BarPoint[]): Array<number | null> {
+  const out: Array<number | null> = new Array(bars.length).fill(null);
+  if (bars.length < 15) return out;
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i <= 14; i++) {
+    const d = bars[i].close - bars[i - 1].close;
+    if (d >= 0) gain += d;
+    else loss -= d;
+  }
+  let avgG = gain / 14;
+  let avgL = loss / 14;
+  out[14] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+  for (let i = 15; i < bars.length; i++) {
+    const d = bars[i].close - bars[i - 1].close;
+    avgG = (avgG * 13 + Math.max(d, 0)) / 14;
+    avgL = (avgL * 13 + Math.max(-d, 0)) / 14;
+    out[i] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+  }
+  return out;
+}
 
 function toChartTime(dateStr: string, intraday: boolean): Time | null {
   const s = String(dateStr).trim();
@@ -229,6 +267,32 @@ function ChartSurface({
     if (overlays.sma50) addOverlay(calcSMA(prepared.aligned, 50), "#f59e0b");
     if (overlays.ema12) addOverlay(calcEMA(prepared.aligned, 12), "#8b5cf6");
     if (overlays.vwap) addOverlay(calcVWAP(prepared.aligned), "#06b6d4", 2);
+    if (overlays.bb) {
+      const bb = calcBollinger(prepared.aligned, 20, 2);
+      addOverlay(bb.upper, "rgba(148,163,184,0.75)", 2);
+      addOverlay(bb.lower, "rgba(148,163,184,0.75)", 2);
+    }
+    if (overlays.sr && prepared.aligned.length >= 10) {
+      const recent = prepared.aligned.slice(-60);
+      const resLevel = Math.max(...recent.map((b) => b.high ?? b.close));
+      const supLevel = Math.min(...recent.map((b) => b.low ?? b.close));
+      candleSeries.createPriceLine({
+        price: resLevel,
+        color: "#f59e0b",
+        lineWidth: 1,
+        lineStyle: 3,
+        axisLabelVisible: true,
+        title: "Res",
+      });
+      candleSeries.createPriceLine({
+        price: supLevel,
+        color: "#06b6d4",
+        lineWidth: 1,
+        lineStyle: 3,
+        axisLabelVisible: true,
+        title: "Sup",
+      });
+    }
 
     if (takeProfit && takeProfit > 0) {
       candleSeries.createPriceLine({
@@ -291,6 +355,8 @@ export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 
     sma50: false,
     ema12: false,
     vwap: false,
+    bb: false,
+    sr: false,
   });
 
   useEffect(() => {
@@ -311,7 +377,13 @@ export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 
   }, [expanded]);
 
   const activeBars = fetchedBars ?? data;
+  const rsiSeries = useMemo(() => calcRSI14(activeBars), [activeBars]);
   const activeBar = hovered ?? (activeBars.length > 0 ? activeBars[activeBars.length - 1] : null);
+  const activeRsi = useMemo(() => {
+    if (!activeBar) return null;
+    const idx = activeBars.indexOf(activeBar);
+    return idx >= 0 ? rsiSeries[idx] : rsiSeries[rsiSeries.length - 1] ?? null;
+  }, [activeBar, activeBars, rsiSeries]);
   const activeChangePct = useMemo(() => {
     if (!activeBar) return 0;
     if (typeof activeBar.chg_pct === "number") return activeBar.chg_pct;
@@ -392,6 +464,8 @@ export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 
             ["sma50", "SMA50"],
             ["ema12", "EMA12"],
             ["vwap", "VWAP"],
+            ["bb", "BB"],
+            ["sr", "S/R"],
           ] as Array<[OverlayKey, string]>
         ).map(([key, label]) => (
           <button
@@ -456,6 +530,11 @@ export function CandlestickChart({ ticker, data, stopLoss, takeProfit, height = 
         {activeChangePct.toFixed(2)}%
       </span>
       <span>Vol: {fmtVol(activeBar.volume ?? 0)}</span>
+      {activeRsi !== null && Number.isFinite(activeRsi) && (
+        <span style={{ color: activeRsi >= 70 ? "#ef4444" : activeRsi <= 30 ? "#22c55e" : "var(--text)" }}>
+          RSI14: {activeRsi.toFixed(1)}
+        </span>
+      )}
     </div>
   );
 

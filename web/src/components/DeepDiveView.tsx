@@ -122,6 +122,42 @@ export function DeepDiveView({
     oos_direction_acc_pct?: number;
     oos_mae_pct?: number;
   } | null>(null);
+  const [fundamentals, setFundamentals] = useState<{
+    short_name?: string | null;
+    sector?: string | null;
+    industry?: string | null;
+    market_cap?: number | null;
+    pe_trailing?: number | null;
+    pe_forward?: number | null;
+    pb_ratio?: number | null;
+    ev_to_ebitda?: number | null;
+    roe_pct?: number | null;
+    debt_to_equity?: number | null;
+    profit_margin_pct?: number | null;
+    operating_margin_pct?: number | null;
+    revenue_growth_pct?: number | null;
+    dividend_yield_pct?: number | null;
+    beta?: number | null;
+    fifty_two_week_high?: number | null;
+    fifty_two_week_low?: number | null;
+    edge_scorecard?: { edge_score: number; tier: string; highlights: string[] };
+    available?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/v1/fundamentals/${encodeURIComponent(ticker)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!cancelled) setFundamentals(res);
+      })
+      .catch(() => {
+        if (!cancelled) setFundamentals(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ticker, refreshNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -455,6 +491,48 @@ export function DeepDiveView({
               ))}
             </div>
           </div>
+
+          {fundamentals && fundamentals.available !== false && (fundamentals.pe_trailing != null || fundamentals.roe_pct != null || fundamentals.market_cap != null) && (
+            <div className="panel" style={{ marginTop: "1rem" }}>
+              <div className="panel-head">
+                <h3 className="panel-title">
+                  {detail.report.ticker} — Fundamentals &amp; Honest Edge Scorecard
+                </h3>
+                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.8rem" }}>
+                  {fundamentals.sector && <span className="muted">{fundamentals.sector}</span>}
+                  {fundamentals.edge_scorecard && (
+                    <span
+                      className="mono"
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        background:
+                          fundamentals.edge_scorecard.edge_score >= 72
+                            ? "rgba(34,197,94,0.16)"
+                            : fundamentals.edge_scorecard.edge_score >= 50
+                              ? "rgba(59,130,246,0.16)"
+                              : "rgba(239,68,68,0.16)",
+                        color: "var(--text-strong)",
+                        fontWeight: 600,
+                      }}
+                    >
+                      Edge {fundamentals.edge_scorecard.edge_score}/100 ({fundamentals.edge_scorecard.tier})
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="kpi-grid" style={{ marginBottom: 0 }}>
+                <div className="metric-card"><div className="metric-label">P/E (TTM / Fwd)</div><div className="metric-value num">{fundamentals.pe_trailing != null ? `${fundamentals.pe_trailing.toFixed(1)}x` : "—"} / {fundamentals.pe_forward != null ? `${fundamentals.pe_forward.toFixed(1)}x` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">P/B Ratio</div><div className="metric-value num">{fundamentals.pb_ratio != null ? `${fundamentals.pb_ratio.toFixed(2)}x` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">ROE %</div><div className="metric-value num">{fundamentals.roe_pct != null ? `${fundamentals.roe_pct.toFixed(1)}%` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">Debt / Equity</div><div className="metric-value num">{fundamentals.debt_to_equity != null ? `${fundamentals.debt_to_equity.toFixed(0)}%` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">Profit Margin</div><div className="metric-value num">{fundamentals.profit_margin_pct != null ? `${fundamentals.profit_margin_pct.toFixed(1)}%` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">Rev Growth</div><div className="metric-value num">{fundamentals.revenue_growth_pct != null ? `${fundamentals.revenue_growth_pct.toFixed(1)}%` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">EV / EBITDA</div><div className="metric-value num">{fundamentals.ev_to_ebitda != null ? `${fundamentals.ev_to_ebitda.toFixed(1)}x` : "—"}</div></div>
+                <div className="metric-card"><div className="metric-label">52W Range</div><div className="metric-value num" style={{ fontSize: "0.95rem" }}>{fundamentals.fifty_two_week_low != null ? fundamentals.fifty_two_week_low.toFixed(0) : "—"} – {fundamentals.fifty_two_week_high != null ? fundamentals.fifty_two_week_high.toFixed(0) : "—"}</div></div>
+              </div>
+            </div>
+          )}
 
           {/* Interactive Price History + Stop/TP Reference Lines & What-If Scenario Calculator */}
           <div className="grid-2">
