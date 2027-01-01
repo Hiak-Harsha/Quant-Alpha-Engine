@@ -306,7 +306,9 @@ def create_app() -> FastAPI:
 
         # Sliding-window per-client rate limiter on /api/*
         if rate_limit_rpm > 0 and request.url.path.startswith("/api/"):
-            client_ip = request.client.host if request.client else "unknown"
+            trust_proxy = os.environ.get("QUANT_ALPHA_TRUST_PROXY", "false").lower() in {"1", "true", "yes"}
+            forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() if trust_proxy else ""
+            client_ip = forwarded or (request.client.host if request.client else "unknown")
             now_mono = time.monotonic()
             q = req_buckets[client_ip]
             while q and (now_mono - q[0]) > 60.0:
@@ -315,7 +317,12 @@ def create_app() -> FastAPI:
                 return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Retry shortly."})
             q.append(now_mono)
 
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        return response
     state = _RuntimeState()
     AUTOTRAIN_SCHEDULER.set_on_promote(state.hot_reload_horizon)
 

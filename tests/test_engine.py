@@ -752,6 +752,9 @@ def test_fastapi_endpoints_and_paper_flow() -> None:
     client = TestClient(create_app())
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
+    assert r_health.headers.get("x-content-type-options") == "nosniff"
+    assert r_health.headers.get("x-frame-options") == "DENY"
+    assert r_health.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
     assert r_health.json()["status"] == "ok"
 
     r_cfg = client.get("/api/config")
@@ -987,6 +990,9 @@ def test_api_v1_endpoints() -> None:
     client = TestClient(app)
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
+    assert r_health.headers.get("x-content-type-options") == "nosniff"
+    assert r_health.headers.get("x-frame-options") == "DENY"
+    assert r_health.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
     r_mkts = client.get("/api/v1/markets/status")
     assert r_mkts.status_code == 200
     body = r_mkts.json()
@@ -1090,6 +1096,9 @@ def test_api_security_api_key_guard(monkeypatch) -> None:
     assert r_unauth.status_code == 401
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
+    assert r_health.headers.get("x-content-type-options") == "nosniff"
+    assert r_health.headers.get("x-frame-options") == "DENY"
+    assert r_health.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
 
 
 def test_brokers_profiles_mis_cnc_and_auto_sl_tp_triggers(tmp_path) -> None:
