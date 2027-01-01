@@ -271,7 +271,15 @@ def fetch_fundamentals(
     try:
         import yfinance as yf
 
-        info = yf.Ticker(t_clean).info or {}
+        from quant_alpha.resilience import call_with_resilience
+
+        info = call_with_resilience(
+            "yfinance_fundamentals",
+            lambda: yf.Ticker(t_clean).info or {},
+            fallback=dict,
+            max_attempts=2,
+            base_delay_sec=0.3,
+        )
         if info:
             parsed = _parse_yf_info(t_clean, info)
             target_store.upsert(parsed)

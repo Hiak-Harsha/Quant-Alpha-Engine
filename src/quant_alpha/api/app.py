@@ -1067,6 +1067,29 @@ def create_app() -> FastAPI:
         dataset = build_universe_dataset(tickers, ohlcv_map, macro_df, hcfg)
         return _clean_value(discover_and_log_factors(dataset.panel_df, horizon=horizon))
 
+    @api.exception_handler(Exception)
+    async def global_unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        import logging
+        import uuid
+
+        req_id = uuid.uuid4().hex[:10]
+        logging.getLogger(__name__).exception("Unhandled error [%s] on %s %s", req_id, request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "Internal server error",
+                "type": exc.__class__.__name__,
+                "detail": str(exc)[:240],
+                "request_id": req_id,
+            },
+        )
+
+    @api.get("/api/v1/system/circuits")
+    def api_system_circuits() -> Dict[str, Any]:
+        from quant_alpha.resilience import list_circuit_statuses
+
+        return _clean_value({"circuits": list_circuit_statuses()})
+
     @api.get("/api/v1/system/readiness")
     def api_system_readiness() -> Dict[str, Any]:
         from quant_alpha.db_backend import get_database_backend_info

@@ -2006,6 +2006,47 @@ def test_institutional_tearsheet_quantiles_cvar_and_api() -> None:
     assert client.get("/api/v1/research/tearsheet?horizon=next_day").status_code == 200
 
 
+def test_resilience_circuit_breaker_and_api() -> None:
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    from quant_alpha.resilience import CircuitBreaker, call_with_resilience
+
+    cb = CircuitBreaker("test_cb", failure_threshold=2, cooldown_sec=60.0)
+    assert not cb.is_open()
+    cb.record_failure("boom1")
+    assert not cb.is_open()
+    cb.record_failure("boom2")
+    assert cb.is_open()
+    assert cb.status()["state"] == "OPEN"
+    cb.record_success()
+    assert not cb.is_open()
+    assert cb.status()["state"] == "CLOSED"
+
+    calls = {"n": 0}
+
+    def _flaky():
+        calls["n"] += 1
+        if calls["n"] < 2:
+            raise ConnectionError("transient")
+        return "ok"
+
+    assert call_with_resilience("unit_flaky", _flaky, max_attempts=3, base_delay_sec=0.01) == "ok"
+    assert calls["n"] == 2
+
+    def _always_fail():
+        raise TimeoutError("down")
+
+    assert call_with_resilience("unit_down", _always_fail, fallback=lambda: "cached", max_attempts=2, base_delay_sec=0.01) == "cached"
+
+    app_mod = importlib.import_module("quant_alpha.api.app")
+    client = TestClient(app_mod.create_app())
+    assert client.get("/api/v1/system/circuits").status_code == 200
+    assert client.get("/api/v1/system/readiness").status_code == 200
+
+
+
 
 
 
