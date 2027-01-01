@@ -2162,6 +2162,39 @@ def test_live_news_esg_proxy_ingestion(tmp_path) -> None:
     assert st["sources"][0]["source"] == "live_news_proxy"
 
 
+def test_causal_news_mixed_timestamps_and_sentiment_coalesce() -> None:
+    from quant_alpha.data.historical_news_feed import build_causal_news_features
+
+    mixed_df = pd.DataFrame(
+        [
+            {
+                "published_at": "2026-12-30 16:10:00",
+                "ticker": "NVDA",
+                "sentiment": 0.65,
+                "sentiment_score": np.nan,
+                "event_tags": "",
+                "title": "Live headline",
+            },
+            {
+                "published_at": "2024-06-10",
+                "ticker": "NVDA",
+                "sentiment": np.nan,
+                "sentiment_score": -0.70,
+                "event_tags": "regulatory_legal",
+                "title": "Historical 2024 headline",
+            },
+        ]
+    )
+    idx = pd.to_datetime(["2024-06-10", "2024-06-11", "2026-12-30", "2026-12-31"])
+    feat = build_causal_news_features("NVDA", idx, mixed_df, lag_bars=1)
+    # 2024-06-10 negative sentiment must appear strictly lagged on 2024-06-11
+    assert feat.loc[pd.Timestamp("2024-06-10"), "sent_score_1d"] == 0.0
+    assert feat.loc[pd.Timestamp("2024-06-11"), "sent_score_1d"] == pytest.approx(-0.70)
+    assert feat.loc[pd.Timestamp("2024-06-11"), "reg_event_flag"] == 1.0
+    # 2026-12-30 positive sentiment must appear strictly lagged on 2026-12-31
+    assert feat.loc[pd.Timestamp("2026-12-31"), "sent_score_1d"] == pytest.approx(0.65)
+
+
 
 
 

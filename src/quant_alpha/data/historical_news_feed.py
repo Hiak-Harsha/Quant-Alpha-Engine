@@ -55,7 +55,18 @@ def load_historical_news_df(
 
     if not frames:
         return pd.DataFrame(columns=["published_at", "ticker", "sentiment", "event_tags", "title"])
-    return pd.concat(frames, ignore_index=True)
+    combined = pd.concat(frames, ignore_index=True)
+    # Coalesce sentiment & sentiment_score so neither SQLite nor CSV rows silently become NaN/0
+    if "sentiment" in combined.columns and "sentiment_score" in combined.columns:
+        combined["sentiment"] = pd.to_numeric(combined["sentiment"], errors="coerce").fillna(
+            pd.to_numeric(combined["sentiment_score"], errors="coerce")
+        )
+    elif "sentiment_score" in combined.columns and "sentiment" not in combined.columns:
+        combined["sentiment"] = pd.to_numeric(combined["sentiment_score"], errors="coerce")
+    # Deduplicate overlapping SQLite/CSV titles while keeping non-null timestamp rows
+    if "title" in combined.columns and "ticker" in combined.columns:
+        combined = combined.drop_duplicates(subset=["title", "ticker", "published_at"], keep="first")
+    return combined.reset_index(drop=True)
 
 
 def build_causal_news_features(
@@ -78,13 +89,23 @@ def build_causal_news_features(
         return out
 
     ts_col = "published_at" if "published_at" in sub.columns else "date"
-    sub["bar_date"] = pd.to_datetime(sub[ts_col], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
+    sub["bar_date"] = (
+        pd.to_datetime(sub[ts_col], format="mixed", errors="coerce", utc=True)
+        .dt.tz_convert(None)
+        .dt.normalize()
+    )
     sub = sub.dropna(subset=["bar_date"])
     if sub.empty:
         return out
 
-    sent_col = "sentiment" if "sentiment" in sub.columns else "sentiment_score"
-    sub["sent_val"] = pd.to_numeric(sub[sent_col], errors="coerce").fillna(0.0).clip(-1.0, 1.0)
+    if "sentiment" in sub.columns and "sentiment_score" in sub.columns:
+        sent_raw = pd.to_numeric(sub["sentiment"], errors="coerce").fillna(
+            pd.to_numeric(sub["sentiment_score"], errors="coerce")
+        )
+    else:
+        sent_col = "sentiment" if "sentiment" in sub.columns else "sentiment_score"
+        sent_raw = pd.to_numeric(sub[sent_col], errors="coerce")
+    sub["sent_val"] = sent_raw.fillna(0.0).clip(-1.0, 1.0)
     tags = sub.get("event_tags", pd.Series("", index=sub.index)).fillna("").astype(str).str.lower()
     sub["geo_flag"] = tags.str.contains("geopolitical").astype(float)
     sub["reg_flag"] = tags.str.contains("regulatory_legal").astype(float)
