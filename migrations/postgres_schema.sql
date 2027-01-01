@@ -1,5 +1,73 @@
--- Quant Alpha Engine — Idempotent PostgreSQL Schema for Public/SaaS Scale
+-- Quant Alpha Engine — Complete Idempotent PostgreSQL Schema (12 Tables)
+-- Matches live SQLite schemas 1:1 across all 6 databases.
 -- Apply via: psql "$DATABASE_URL" -f migrations/postgres_schema.sql
+
+-- =====================================================================
+-- 1. paper_trading/paper_ledger.db (5 tables)
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS sim_accounts (
+    account_id TEXT PRIMARY KEY,
+    owner_name TEXT NOT NULL,
+    starting_cash DOUBLE PRECISION NOT NULL,
+    cash_balance DOUBLE PRECISION NOT NULL,
+    created_at_utc TEXT NOT NULL,
+    market TEXT NOT NULL DEFAULT 'INDIA',
+    currency TEXT NOT NULL DEFAULT 'INR'
+);
+
+CREATE TABLE IF NOT EXISTS sim_positions (
+    account_id TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    qty DOUBLE PRECISION NOT NULL,
+    avg_entry_price DOUBLE PRECISION NOT NULL,
+    total_fees_paid DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    stop_loss DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    take_profit DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    opened_at_utc TEXT NOT NULL,
+    signal_verdict TEXT NOT NULL DEFAULT '',
+    signal_ret_pct DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    PRIMARY KEY (account_id, ticker)
+);
+
+CREATE TABLE IF NOT EXISTS sim_orders (
+    id BIGSERIAL PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    timestamp_utc TEXT NOT NULL,
+    bar_date TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    side TEXT NOT NULL,
+    qty DOUBLE PRECISION NOT NULL,
+    fill_price DOUBLE PRECISION NOT NULL,
+    notional DOUBLE PRECISION NOT NULL,
+    brokerage DOUBLE PRECISION NOT NULL,
+    stt DOUBLE PRECISION NOT NULL,
+    stamp_duty DOUBLE PRECISION NOT NULL,
+    exchange_sebi DOUBLE PRECISION NOT NULL,
+    gst DOUBLE PRECISION NOT NULL,
+    dp_charge DOUBLE PRECISION NOT NULL,
+    total_fee DOUBLE PRECISION NOT NULL,
+    realized_pnl DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    signal_verdict TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_sim_orders_acct_ts
+    ON sim_orders (account_id, timestamp_utc DESC);
+
+CREATE TABLE IF NOT EXISTS sim_equity_snapshots (
+    account_id TEXT NOT NULL,
+    snap_date TEXT NOT NULL,
+    recorded_at_utc TEXT NOT NULL,
+    cash_balance DOUBLE PRECISION NOT NULL,
+    market_value DOUBLE PRECISION NOT NULL,
+    total_equity DOUBLE PRECISION NOT NULL,
+    unrealized_pnl DOUBLE PRECISION NOT NULL,
+    realized_pnl DOUBLE PRECISION NOT NULL,
+    total_fees_paid DOUBLE PRECISION NOT NULL,
+    net_return_pct DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (account_id, snap_date)
+);
 
 CREATE TABLE IF NOT EXISTS paper_predictions (
     id BIGSERIAL PRIMARY KEY,
@@ -52,6 +120,10 @@ CREATE INDEX IF NOT EXISTS idx_pred_ticker_date
 CREATE INDEX IF NOT EXISTS idx_pred_status_horizon
     ON paper_predictions (status, horizon_name);
 
+-- =====================================================================
+-- 2. data_cache/esg/esg_ratings.db (1 table)
+-- =====================================================================
+
 CREATE TABLE IF NOT EXISTS esg_ratings (
     ticker TEXT NOT NULL,
     as_of_date TEXT NOT NULL,
@@ -68,19 +140,27 @@ CREATE TABLE IF NOT EXISTS esg_ratings (
 CREATE INDEX IF NOT EXISTS idx_esg_ticker_date
     ON esg_ratings (ticker, as_of_date DESC);
 
+-- =====================================================================
+-- 3. data_cache/news_history.db (1 table)
+-- =====================================================================
+
 CREATE TABLE IF NOT EXISTS news_events (
-    event_id TEXT PRIMARY KEY,
-    published_at TEXT NOT NULL,
-    ticker TEXT NOT NULL,
+    id BIGSERIAL PRIMARY KEY,
+    recorded_ts DOUBLE PRECISION NOT NULL,
+    published_at TEXT,
+    ticker TEXT,
     source TEXT,
-    title TEXT NOT NULL,
+    title TEXT UNIQUE,
     sentiment DOUBLE PRECISION,
-    event_tags TEXT,
-    ingested_at DOUBLE PRECISION NOT NULL
+    event_tags TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_news_ticker_published
     ON news_events (ticker, published_at DESC);
+
+-- =====================================================================
+-- 4. data_cache/fundamentals/fundamentals.db (1 table)
+-- =====================================================================
 
 CREATE TABLE IF NOT EXISTS fundamentals (
     ticker TEXT PRIMARY KEY,
@@ -89,21 +169,29 @@ CREATE TABLE IF NOT EXISTS fundamentals (
     industry TEXT,
     currency TEXT,
     market_cap DOUBLE PRECISION,
-    trailing_pe DOUBLE PRECISION,
-    forward_pe DOUBLE PRECISION,
+    pe_trailing DOUBLE PRECISION,
+    pe_forward DOUBLE PRECISION,
     pb_ratio DOUBLE PRECISION,
+    ev_to_ebitda DOUBLE PRECISION,
     roe_pct DOUBLE PRECISION,
-    roa_pct DOUBLE PRECISION,
     debt_to_equity DOUBLE PRECISION,
-    revenue_growth_pct DOUBLE PRECISION,
-    earnings_growth_pct DOUBLE PRECISION,
+    current_ratio DOUBLE PRECISION,
     profit_margin_pct DOUBLE PRECISION,
     operating_margin_pct DOUBLE PRECISION,
+    revenue_growth_pct DOUBLE PRECISION,
+    earnings_growth_pct DOUBLE PRECISION,
     dividend_yield_pct DOUBLE PRECISION,
-    free_cashflow DOUBLE PRECISION,
+    free_cash_flow DOUBLE PRECISION,
     beta DOUBLE PRECISION,
-    updated_at DOUBLE PRECISION NOT NULL
+    fifty_two_week_high DOUBLE PRECISION,
+    fifty_two_week_low DOUBLE PRECISION,
+    avg_volume DOUBLE PRECISION,
+    updated_ts DOUBLE PRECISION NOT NULL
 );
+
+-- =====================================================================
+-- 5. data_cache/autotrain_history.db (1 table)
+-- =====================================================================
 
 CREATE TABLE IF NOT EXISTS autotrain_events (
     id BIGSERIAL PRIMARY KEY,
@@ -117,4 +205,43 @@ CREATE TABLE IF NOT EXISTS autotrain_events (
     reasons TEXT,
     champion_json TEXT,
     challenger_json TEXT
+);
+
+-- =====================================================================
+-- 6. data_cache/pit_store.db (3 tables)
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS ohlcv_pit (
+    ticker TEXT NOT NULL,
+    bar_date TEXT NOT NULL,
+    source TEXT NOT NULL,
+    open DOUBLE PRECISION,
+    high DOUBLE PRECISION,
+    low DOUBLE PRECISION,
+    close DOUBLE PRECISION NOT NULL,
+    volume DOUBLE PRECISION,
+    ingested_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (ticker, bar_date, source)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ohlcv_pit_ticker_date
+    ON ohlcv_pit (ticker, bar_date DESC);
+
+CREATE TABLE IF NOT EXISTS delivery_volume (
+    ticker TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    source TEXT NOT NULL,
+    traded_qty DOUBLE PRECISION,
+    delivery_qty DOUBLE PRECISION,
+    delivery_pct DOUBLE PRECISION,
+    ingested_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (ticker, trade_date, source)
+);
+
+CREATE TABLE IF NOT EXISTS universe_membership (
+    universe TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    effective_to TEXT,
+    PRIMARY KEY (universe, ticker, effective_from)
 );
