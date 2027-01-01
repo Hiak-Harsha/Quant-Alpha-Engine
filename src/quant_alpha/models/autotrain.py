@@ -204,7 +204,8 @@ def check_horizon_drift_and_log(horizon: str = "next_day", db_path=None) -> Dict
         ledger = PaperLedger()
         rep = ledger.get_summary(horizon_name=horizon)
         total_matured_count = int(rep.get("matured_count") or 0)
-        sample_count = int(rep.get("active_matured_count") or 0)
+        raw_active = rep.get("active_matured_count")
+        sample_count = int(raw_active if raw_active is not None else total_matured_count)
         if sample_count > 0 and rep.get("hit_rate_pct") is not None:
             live_hit = float(rep["hit_rate_pct"])
     except Exception:

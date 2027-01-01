@@ -1619,11 +1619,15 @@ def test_audit_regression_news_history_and_drift_summary(tmp_path, monkeypatch) 
     assert r.status_code == 200
     assert "events" in r.json()
 
-    # Drift detector must read PaperLedger.get_summary()["hit_rate_pct"]
+    # Drift detector must read PaperLedger.get_summary(horizon_name=...)["hit_rate_pct"]
     monkeypatch.setattr(
         PaperLedger,
         "get_summary",
-        lambda self: {"matured_count": 30, "hit_rate_pct": 44.0},
+        lambda self, horizon_name=None: {
+            "matured_count": 30,
+            "active_matured_count": 30,
+            "hit_rate_pct": 44.0,
+        },
     )
     drift_res = autotrain.check_horizon_drift_and_log("next_day", db_path=tmp_path / "drift.db")
     assert drift_res["drift"]["sample_count"] == 30
