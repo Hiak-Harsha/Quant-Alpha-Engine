@@ -2107,6 +2107,52 @@ def test_ledger_horizon_scoped_summary_and_drift(tmp_path) -> None:
     assert "total_matured_count" in drift_res["drift"]
 
 
+def test_live_news_esg_proxy_ingestion(tmp_path) -> None:
+    from quant_alpha.data.esg_feed import (
+        ESGStore,
+        compute_live_news_esg_proxy,
+        ingest_live_news_esg_proxy,
+    )
+
+    sample = pd.DataFrame(
+        [
+            {
+                "ticker": "INFY.NS",
+                "title": "Infosys achieves net zero renewable solar milestone",
+                "summary": "Strong sustainability progress reported",
+                "sentiment_score": 0.75,
+            },
+            {
+                "ticker": "TCS.NS",
+                "title": "TCS faces SEBI investigation and governance lawsuit penalty",
+                "summary": "Regulatory audit underway",
+                "sentiment_score": -0.80,
+            },
+            {
+                "ticker": "MACRO",
+                "title": "Carbon emissions tariff debate continues globally",
+                "summary": "",
+                "sentiment_score": -0.30,
+            },
+        ]
+    )
+    records = compute_live_news_esg_proxy(sample, as_of_date="2027-01-01")
+    by_ticker = {r["ticker"]: r for r in records}
+    assert "MACRO" not in by_ticker
+    assert by_ticker["INFY.NS"]["source"] == "live_news_proxy"
+    assert by_ticker["INFY.NS"]["env_score"] > 50.0
+    assert by_ticker["INFY.NS"]["controversy_level"] == 0.0
+    assert by_ticker["TCS.NS"]["gov_score"] < 50.0
+    assert by_ticker["TCS.NS"]["controversy_level"] > 0.0
+
+    store = ESGStore(db_path=tmp_path / "esg_proxy.db")
+    upserted = ingest_live_news_esg_proxy(sample, as_of_date="2027-01-01", store=store)
+    assert upserted == 2
+    st = store.status()
+    assert st["n_rows"] == 2
+    assert st["sources"][0]["source"] == "live_news_proxy"
+
+
 
 
 

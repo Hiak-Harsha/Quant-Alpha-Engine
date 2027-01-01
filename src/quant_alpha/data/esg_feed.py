@@ -268,3 +268,156 @@ def build_causal_esg_features(
             out[dst] = pd.to_numeric(aligned[src], errors="coerce").to_numpy(dtype=float)
 
     return out.replace([np.inf, -np.inf], np.nan).fillna(0.0)
+
+
+_ESG_KEYWORDS: Dict[str, tuple[str, ...]] = {
+    "env": (
+        "climate",
+        "carbon",
+        "emission",
+        "emissions",
+        "net zero",
+        "net-zero",
+        "renewable",
+        "solar",
+        "wind energy",
+        "green bond",
+        "pollution",
+        "deforestation",
+        "sustainability",
+        "esg",
+        "battery recycling",
+        "ev transition",
+        "methane",
+        "water scarcity",
+    ),
+    "soc": (
+        "layoff",
+        "layoffs",
+        "strike",
+        "union",
+        "safety",
+        "worker",
+        "diversity",
+        "inclusion",
+        "data breach",
+        "privacy",
+        "recall",
+        "human rights",
+        "labor",
+        "labour",
+        "wage",
+        "community",
+        "cyberattack",
+        "outage",
+    ),
+    "gov": (
+        "fraud",
+        "sebi",
+        "sec ",
+        "audit",
+        "whistleblower",
+        "resign",
+        "resigns",
+        "resignation",
+        "governance",
+        "boardroom",
+        "independent director",
+        "antitrust",
+        "lawsuit",
+        "penalty",
+        "fine",
+        "investigation",
+        "probe",
+        "insider trading",
+        "accounting",
+        "compliance",
+        "bribery",
+        "sanction",
+    ),
+}
+
+
+def compute_live_news_esg_proxy(
+    scored_news_df: Optional[pd.DataFrame],
+    as_of_date: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Derive transparent, point-in-time E/S/G proxy ratings from live scored news headlines.
+
+    Explicitly tagged as ``source='live_news_proxy'`` so it is never confused with
+    institutional MSCI/Sustainalytics scores. Neutral baseline is 50.0 (range 0–100);
+    controversy_level (0–5) increases with negative E/S/G headline intensity.
+    """
+    if scored_news_df is None or scored_news_df.empty:
+        return []
+
+    date_str = str(as_of_date or pd.Timestamp.utcnow().strftime("%Y-%m-%d"))[:10]
+    df = scored_news_df.copy()
+    sent_col = "sentiment_score" if "sentiment_score" in df.columns else ("sentiment" if "sentiment" in df.columns else None)
+    if sent_col is None:
+        return []
+
+    buckets: Dict[str, Dict[str, List[float]]] = {}
+    for _, row in df.iterrows():
+        ticker = str(row.get("ticker") or "MACRO").upper().strip()
+        if not ticker or ticker == "MACRO":
+            continue
+        text = f"{row.get('title', '')} {row.get('summary', '')}".lower()
+        try:
+            sent = float(row.get(sent_col) or 0.0)
+        except (TypeError, ValueError):
+            sent = 0.0
+        if not np.isfinite(sent):
+            sent = 0.0
+        sent = max(-1.0, min(1.0, sent))
+
+        matched = False
+        for pillar, kws in _ESG_KEYWORDS.items():
+            if any(k in text for k in kws):
+                buckets.setdefault(ticker, {"env": [], "soc": [], "gov": []})[pillar].append(sent)
+                matched = True
+        if not matched:
+            continue
+
+    records: List[Dict[str, Any]] = []
+    for ticker, pillars in buckets.items():
+        all_hits = pillars["env"] + pillars["soc"] + pillars["gov"]
+        if not all_hits:
+            continue
+
+        def _pillar_score(vals: List[float]) -> float:
+            if not vals:
+                return 50.0
+            return round(float(np.clip(50.0 + 40.0 * float(np.mean(vals)), 5.0, 95.0)), 2)
+
+        env_s = _pillar_score(pillars["env"])
+        soc_s = _pillar_score(pillars["soc"])
+        gov_s = _pillar_score(pillars["gov"])
+        tot_s = round((env_s + soc_s + gov_s) / 3.0, 2)
+        neg_hits = [v for v in all_hits if v < -0.15]
+        controversy = round(min(5.0, len(neg_hits) * 1.25 + max(0.0, -float(np.mean(neg_hits)) * 1.5 if neg_hits else 0.0)), 2)
+        records.append(
+            {
+                "ticker": ticker,
+                "as_of_date": date_str,
+                "source": "live_news_proxy",
+                "env_score": env_s,
+                "soc_score": soc_s,
+                "gov_score": gov_s,
+                "total_score": tot_s,
+                "controversy_level": controversy,
+            }
+        )
+    return records
+
+
+def ingest_live_news_esg_proxy(
+    scored_news_df: Optional[pd.DataFrame],
+    as_of_date: Optional[str] = None,
+    store: Optional[ESGStore] = None,
+) -> int:
+    """Compute and upsert live news-derived E/S/G proxy ratings into ESGStore."""
+    records = compute_live_news_esg_proxy(scored_news_df, as_of_date=as_of_date)
+    if not records:
+        return 0
+    return (store or ESGStore()).upsert_ratings(records, source="live_news_proxy")

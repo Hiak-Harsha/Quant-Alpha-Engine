@@ -71,15 +71,26 @@ def main() -> int:
             failures += 1
             _log(f"FAIL scan {horizon}/{universe}: {exc}")
 
-    # Persist today's scored news into SQLite history (with fixed sentiment_score extraction)
+    # Persist today's fresh scored news into SQLite history & update Live E/S/G News Proxy
     try:
-        tickers = list(UNIVERSES["india_market_gold_silver"]) + list(UNIVERSES["us_equities"][:12])
-        scored = score_news_dataframe(fetch_all_news(tickers, use_cache=True))
+        from quant_alpha.data.esg_feed import ingest_live_news_esg_proxy
+
+        tickers = list(
+            dict.fromkeys(
+                list(UNIVERSES["india_market_gold_silver"])
+                + list(UNIVERSES["india_nifty100_growth"][:20])
+                + list(UNIVERSES["us_equities"][:15])
+            )
+        )
+        scored = score_news_dataframe(fetch_all_news(tickers, use_cache=False))
         inserted = record_news_events(scored)
-        _log(f"OK news history sync: scored={len(scored)}, newly_inserted={inserted}")
+        esg_upserted = ingest_live_news_esg_proxy(scored)
+        _log(
+            f"OK news+ESG sync: scored={len(scored)}, newly_inserted={inserted}, esg_proxy_upserted={esg_upserted}"
+        )
     except Exception as exc:
         failures += 1
-        _log(f"FAIL news history sync: {exc}")
+        _log(f"FAIL news+ESG sync: {exc}")
 
     # Auto-freeze today's live predictions into the archive (zero hindsight bias)
     try:
