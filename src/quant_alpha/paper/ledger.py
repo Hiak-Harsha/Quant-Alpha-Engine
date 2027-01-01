@@ -553,9 +553,11 @@ class PaperLedger:
             )
         return pd.DataFrame(rows)
 
-    def get_summary(self) -> Dict[str, Any]:
-        """Aggregate headline live validation metrics over OPEN and MATURED records."""
+    def get_summary(self, horizon_name: Optional[str] = None) -> Dict[str, Any]:
+        """Aggregate headline live validation metrics over OPEN and MATURED records (optionally scoped to one horizon)."""
         df = self.load_all_predictions()
+        if horizon_name and not df.empty and "horizon_name" in df.columns:
+            df = df[df["horizon_name"] == str(horizon_name)].copy()
         if df.empty:
             return {
                 "total_logged": 0,

@@ -2046,6 +2046,63 @@ def test_resilience_circuit_breaker_and_api() -> None:
     assert client.get("/api/v1/system/readiness").status_code == 200
 
 
+def test_ledger_horizon_scoped_summary_and_drift(tmp_path) -> None:
+    from quant_alpha.models.autotrain import check_horizon_drift_and_log
+    from quant_alpha.paper.ledger import PaperLedger
+
+    ledger = PaperLedger(db_path=tmp_path / "scoped_ledger.db")
+    with ledger._connect() as conn:
+        for idx, (h, status, direction, correct) in enumerate(
+            [
+                ("next_day", "MATURED", 1, 1),
+                ("next_day", "MATURED", 1, 0),
+                ("swing", "MATURED", 1, 1),
+                ("next_day", "MATURED", 0, None),
+            ]
+        ):
+            conn.execute(
+                """
+                INSERT INTO paper_predictions (
+                    logged_at_utc, ticker, horizon_name, forecast_horizon,
+                    as_of_timestamp, entry_price, verdict, direction,
+                    quant_expected_ret_pct, composite_expected_ret_pct,
+                    prob_up_pct, model_agreement_pct, suggested_allocation_pct,
+                    stop_loss_price, take_profit_price, garch_ann_vol_pct,
+                    regime_label, news_sentiment, cost_hurdle_pct, model_preds_json,
+                    status, actual_asset_ret_pct, direction_correct,
+                    net_strategy_ret_pct, risk_managed_ret_pct
+                ) VALUES (?, ?, ?, 1, ?, 100.0, 'BULLISH', ?, 1.0, 1.0, 55.0, 75.0, 10.0,
+                          95.0, 110.0, 20.0, 'Calm', 0.0, 0.2, '[]', ?, 1.0, ?, 0.8, 0.8)
+                """,
+                (
+                    "2026-12-30 10:00:00",
+                    f"T{idx}.NS",
+                    h,
+                    f"2026-12-{20 + idx} 00:00:00",
+                    direction,
+                    status,
+                    correct,
+                ),
+            )
+
+    all_sum = ledger.get_summary()
+    nd_sum = ledger.get_summary(horizon_name="next_day")
+    sw_sum = ledger.get_summary(horizon_name="swing")
+
+    assert all_sum["matured_count"] == 4
+    assert all_sum["active_matured_count"] == 3
+    assert nd_sum["matured_count"] == 3
+    assert nd_sum["active_matured_count"] == 2
+    assert nd_sum["hit_rate_pct"] == 50.0
+    assert sw_sum["matured_count"] == 1
+    assert sw_sum["active_matured_count"] == 1
+    assert sw_sum["hit_rate_pct"] == 100.0
+
+    drift_res = check_horizon_drift_and_log(horizon="next_day", db_path=tmp_path / "at.db")
+    assert drift_res["drift"]["scope_horizon"] == "next_day"
+    assert "total_matured_count" in drift_res["drift"]
+
+
 
 
 

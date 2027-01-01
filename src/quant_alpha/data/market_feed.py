@@ -16,6 +16,7 @@ import pandas as pd
 import yfinance as yf
 
 from quant_alpha.config import DATA_CACHE_DIR, EngineSettings, ensure_directories
+from quant_alpha.resilience import call_with_resilience
 
 logger = logging.getLogger(__name__)
 
@@ -193,42 +194,49 @@ def fetch_ohlcv(
         except Exception as exc:
             logger.warning("Failed reading cache for %s: %s", ticker, exc)
 
-    last_err: Optional[Exception] = None
-    for attempt in range(retries + 1):
+    def _load_stale_cache() -> pd.DataFrame:
+        if cpath.exists():
+            try:
+                logger.warning("Using stale cache for %s after error/circuit open", ticker)
+                cached = pd.read_parquet(cpath)
+                cached.index = pd.to_datetime(cached.index)
+                return cached
+            except Exception:
+                pass
+        return pd.DataFrame()
+
+    def _fetch_remote() -> pd.DataFrame:
+        tk = yf.Ticker(ticker)
+        raw = tk.history(period=period, interval=interval, auto_adjust=True, actions=False)
+        norm = _normalize_ohlcv_df(raw, interval=interval)
+        if interval == "1d" and not norm.empty:
+            norm = _repair_trailing_daily_nan(tk, raw, norm)
+        if norm.empty:
+            raise ValueError(f"Empty OHLCV response for {ticker} ({period}, {interval})")
+        tmp_path = cpath.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
         try:
-            tk = yf.Ticker(ticker)
-            raw = tk.history(period=period, interval=interval, auto_adjust=True, actions=False)
-            norm = _normalize_ohlcv_df(raw, interval=interval)
-            if interval == "1d" and not norm.empty:
-                norm = _repair_trailing_daily_nan(tk, raw, norm)
-            if not norm.empty:
-                tmp_path = cpath.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+            norm.to_parquet(tmp_path)
+            os.replace(tmp_path, cpath)
+        finally:
+            if tmp_path.exists():
                 try:
-                    norm.to_parquet(tmp_path)
-                    os.replace(tmp_path, cpath)
-                finally:
-                    if tmp_path.exists():
-                        try:
-                            tmp_path.unlink()
-                        except OSError:
-                            pass
-                return norm
-        except Exception as exc:
-            last_err = exc
-            time.sleep(0.5 * (attempt + 1))
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+        return norm
 
-    # Fallback to stale cache if offline or throttled.
-    if cpath.exists():
-        try:
-            logger.warning("Using stale cache for %s after error: %s", ticker, last_err)
-            cached = pd.read_parquet(cpath)
-            cached.index = pd.to_datetime(cached.index)
-            return cached
-        except Exception:
-            pass
-
-    logger.warning("No OHLCV data retrieved for %s (%s, %s): %s", ticker, period, interval, last_err)
-    return pd.DataFrame()
+    result = call_with_resilience(
+        "yfinance_ohlcv",
+        _fetch_remote,
+        fallback=_load_stale_cache,
+        max_attempts=max(1, retries + 1),
+        base_delay_sec=0.5,
+        failure_threshold=8,
+        cooldown_sec=90.0,
+    )
+    if result.empty:
+        logger.warning("No OHLCV data retrieved for %s (%s, %s)", ticker, period, interval)
+    return result
 
 
 def fetch_universe_ohlcv(

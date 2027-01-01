@@ -16,6 +16,7 @@ import requests
 import yfinance as yf
 
 from quant_alpha.config import DATA_CACHE_DIR, RSS_FEEDS, EngineSettings, ensure_directories
+from quant_alpha.resilience import call_with_resilience
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +49,8 @@ def _parse_datetime(raw_value: Any) -> pd.Timestamp:
 
 
 def _fetch_single_yf_news(ticker: str, limit_per_ticker: int) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
-    try:
+    def _load() -> List[Dict[str, Any]]:
+        records: List[Dict[str, Any]] = []
         items = yf.Ticker(ticker).news or []
         for item in items[:limit_per_ticker]:
             content = item.get("content", {}) if isinstance(item, dict) else {}
@@ -78,9 +79,17 @@ def _fetch_single_yf_news(ticker: str, limit_per_ticker: int) -> List[Dict[str, 
                         "url": str(link).strip(),
                     }
                 )
-    except Exception as exc:
-        logger.debug("yfinance news error for %s: %s", ticker, exc)
-    return records
+        return records
+
+    return call_with_resilience(
+        "yfinance_news",
+        _load,
+        fallback=list,
+        max_attempts=2,
+        base_delay_sec=0.3,
+        failure_threshold=8,
+        cooldown_sec=120.0,
+    )
 
 
 def fetch_yfinance_news(tickers: Iterable[str], limit_per_ticker: int = 8) -> List[Dict[str, Any]]:
@@ -104,29 +113,41 @@ def fetch_rss_news(feeds: Optional[Dict[str, str]] = None, limit_per_feed: int =
     feed_map = feeds or RSS_FEEDS
     records: List[Dict[str, Any]] = []
     for feed_name, url in feed_map.items():
-        try:
-            resp = requests.get(url, headers=HEADERS, timeout=10)
+        def _load_feed(_feed_name: str = feed_name, _url: str = url) -> List[Dict[str, Any]]:
+            resp = requests.get(_url, headers=HEADERS, timeout=10)
             resp.raise_for_status()
             parsed = feedparser.parse(resp.content)
+            out: List[Dict[str, Any]] = []
             for entry in parsed.entries[:limit_per_feed]:
                 title = getattr(entry, "title", "") or ""
                 summary = getattr(entry, "summary", "") or ""
                 link = getattr(entry, "link", "") or ""
                 published = getattr(entry, "published", None) or getattr(entry, "updated", None)
                 if title:
-                    records.append(
+                    out.append(
                         {
                             "published_at": _parse_datetime(published),
                             "title": str(title).strip(),
                             "summary": str(summary).strip()[:500],
-                            "source": feed_name,
+                            "source": _feed_name,
                             "feed": "rss_atom",
                             "ticker": "MACRO",
                             "url": str(link).strip(),
                         }
                     )
-        except Exception as exc:
-            logger.debug("RSS fetch error for %s: %s", feed_name, exc)
+            return out
+
+        records.extend(
+            call_with_resilience(
+                f"rss_news:{feed_name}",
+                _load_feed,
+                fallback=list,
+                max_attempts=2,
+                base_delay_sec=0.3,
+                failure_threshold=4,
+                cooldown_sec=180.0,
+            )
+        )
     return records
 
 
@@ -140,11 +161,11 @@ def fetch_gdelt_news(
         "https://api.gdeltproject.org/api/v2/doc/doc"
         f"?query={quote_plus(query)}&mode=ArtList&maxrecords={max_records}&timespan={timespan}&format=json"
     )
-    records: List[Dict[str, Any]] = []
-    try:
+    def _load_gdelt() -> List[Dict[str, Any]]:
         resp = requests.get(url, headers=HEADERS, timeout=12)
         resp.raise_for_status()
         payload = resp.json()
+        out: List[Dict[str, Any]] = []
         for art in payload.get("articles", []):
             title = art.get("title", "")
             if not title:
@@ -152,7 +173,7 @@ def fetch_gdelt_news(
             seendate = art.get("seendate", "")
             # GDELT format: YYYYMMDDTHHMMSSZ
             parsed_ts = _parse_datetime(seendate)
-            records.append(
+            out.append(
                 {
                     "published_at": parsed_ts,
                     "title": str(title).strip(),
@@ -163,9 +184,17 @@ def fetch_gdelt_news(
                     "url": str(art.get("url", "")).strip(),
                 }
             )
-    except Exception as exc:
-        logger.debug("GDELT fetch error: %s", exc)
-    return records
+        return out
+
+    return call_with_resilience(
+        "gdelt_news",
+        _load_gdelt,
+        fallback=list,
+        max_attempts=2,
+        base_delay_sec=0.5,
+        failure_threshold=4,
+        cooldown_sec=180.0,
+    )
 
 
 def fetch_optional_api_news(tickers: Iterable[str]) -> List[Dict[str, Any]]:

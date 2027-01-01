@@ -12,6 +12,7 @@ import pandas as pd
 import requests
 
 from quant_alpha.config import DATA_CACHE_DIR, FRED_SERIES, EngineSettings, ensure_directories
+from quant_alpha.resilience import call_with_resilience
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,8 @@ def fetch_fred_macro(
         return _load_cached_macro(cpath)
 
     url = FRED_CSV_URL.format(series_id=series_id)
-    try:
+
+    def _fetch_remote() -> pd.DataFrame:
         resp = requests.get(
             url,
             timeout=timeout,
@@ -84,9 +86,16 @@ def fetch_fred_macro(
         out = out.sort_index()
         out.to_parquet(cpath)
         return out
-    except Exception as exc:
-        logger.warning("FRED fetch failed for %s: %s", series_id, exc)
-        return _load_cached_macro(cpath)
+
+    return call_with_resilience(
+        "fred_macro",
+        _fetch_remote,
+        fallback=lambda: _load_cached_macro(cpath),
+        max_attempts=2,
+        base_delay_sec=0.4,
+        failure_threshold=4,
+        cooldown_sec=300.0,
+    )
 
 
 def load_all_macro_series(
